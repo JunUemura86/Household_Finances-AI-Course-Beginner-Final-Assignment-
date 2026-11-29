@@ -8,7 +8,7 @@
 | 章 | ファイル | ID | 状態 |
 |---|---|---|---|
 | ① 目的・利用者・利用端末 | [01_purpose.md](01_purpose.md) | － | 決定 |
-| ② 作らないもの | 02_out_of_scope.md | OS-xx | 未作成 |
+| ② 作らないもの | [02_out_of_scope.md](02_out_of_scope.md) | OS-xx | 決定 |
 | ③-1 ユースケース | 03_usecases.md | UC-xx | 未作成 |
 | ③-2 機能一覧 | 04_features.md | F-xx | 未作成 |
 | ③-3 画面一覧 | 05_screens.md | SC-xx | 未作成 |
