@@ -11,7 +11,7 @@
 | ② 作らないもの | [02_out_of_scope.md](02_out_of_scope.md) | OS-xx | 決定 |
 | ③-1 ユースケース | [03_usecases.md](03_usecases.md) | UC-xx | 決定 |
 | ③-2 機能一覧 | [04_features.md](04_features.md) | F-xx | 決定 |
-| ③-3 画面一覧 | 05_screens.md | SC-xx | 未作成 |
+| ③-3 画面一覧 | [05_screens.md](05_screens.md) | SC-xx | 決定 |
 | ③-4 ER図 | 06_er_diagram.md | － | 未作成 |
 | ③-5 テーブル定義 | 07_tables.md | T-xx | 未作成 |
 | ③-6 非機能要件 | 08_non_functional.md | NF-xx | 未作成 |
