@@ -86,6 +86,81 @@ frontend/
 | `frontend/node_modules/` | 道具の本体。`package.json` から入れ直せるため |
 | `*.csv` | カードの明細（本物の家計のデータ）を、うっかり入れないように |
 
+## 2. 名前の付け方・書き方のルール
+
+### 2-1. 言葉の使い分け
+
+| もの | 言葉 | 例 |
+|---|---|---|
+| プログラムの名前（ファイル・部品・変数） | 英語 | `loan_schedule_calculator.rb` |
+| コメント（プログラムの中の説明書き） | 日本語 | `# 同じ明細は数で比べる（D-6 3-3）` |
+| 画面に出す文字 | 日本語（NF-12） | 「保存しました」 |
+| コミットメッセージ | 日本語 | 「収支一覧の画面を追加」 |
+
+- コメントには、関係する設計書の番号（D-6 3-3、API-05、T-07 など）を書く。あとで「なぜこう作ったか」を設計書でたどれるようにするため
+
+### 2-2. 名前の書き方
+
+それぞれの言語で、一般的に使われている書き方に合わせる。
+
+| 場所 | もの | 書き方 | 例 |
+|---|---|---|---|
+| Rails | ファイル名・変数 | 小文字＋アンダーバー（スネークケース） | `csv_importer.rb`、`base_balance` |
+| Rails | 部品（クラス）の名前 | 単語の頭を大文字（パスカルケース） | `CsvImporter` |
+| Vue | 画面・部品のファイル名 | パスカルケース | `LoanDetailView.vue` |
+| TypeScript | 変数・関数 | 2語目から頭を大文字（キャメルケース） | `formatYen` |
+| TypeScript | 型の名前 | パスカルケース | `Transaction` |
+
+- 例外：API でやり取りするデータの項目名（`base_balance` など）は、TypeScript の中でもスネークケースのまま使う。D-4 1-2 で「画面側で名前を付け替えない」と決めたため
+
+### 2-3. services/ の部品の名前
+
+| 部品 | 名前 |
+|---|---|
+| 返済予定表の計算 | `LoanScheduleCalculator` |
+| CSV の読み込み | `CsvImporter` |
+| 固定費の記録 | `RecurringRecorder` |
+| 更新日のお知らせ | `InsuranceNotifier` |
+| バックアップ | `BackupRunner` |
+
+### 2-4. 画面のファイル名と住所（URL）
+
+| 画面 | ファイル（frontend/src/views/） | ブラウザの住所 |
+|---|---|---|
+| SC-01 ホーム | `HomeView.vue` | `/` |
+| SC-02 収支一覧 | `TransactionListView.vue` | `/transactions` |
+| SC-03 収支の入力・編集 | `TransactionFormDialog.vue` | （一覧の上に重ねるので住所なし） |
+| SC-04 CSV 取り込み | `CsvImportView.vue` | `/transactions/import` |
+| SC-05 レポート | `ReportView.vue` | `/reports` |
+| SC-06 予算 | `BudgetView.vue` | `/budgets` |
+| SC-07 固定費 | `RecurringListView.vue` | `/recurrings` |
+| SC-08 資産 | `AssetView.vue` | `/assets` |
+| SC-09 保険一覧 | `InsuranceListView.vue` | `/insurances` |
+| SC-10 保険の詳細・登録・編集 | `InsuranceDetailView.vue` | `/insurances/:id`、`/insurances/new` |
+| SC-11 ローン一覧 | `LoanListView.vue` | `/loans` |
+| SC-12 ローンの詳細・登録・編集 | `LoanDetailView.vue` | `/loans/:id`、`/loans/new` |
+| SC-13 繰上返済の試算 | `LoanSimulationView.vue` | `/loans/simulation` |
+| SC-14 口座・カードの管理 | `AccountSettingsView.vue` | `/settings/accounts` |
+| SC-15 選択肢の管理 | `OptionSettingsView.vue` | `/settings/options` |
+| SC-16 ログイン | `LoginView.vue` | `/login` |
+
+- 画面は名前の最後を `View`、一覧の上に重ねて出すものは `Dialog` にそろえる
+- 固定費の追加・編集（SC-07 の上に重ねるもの）は `RecurringFormDialog.vue` のように、同じ決まりで名前を付ける
+
+### 2-5. コードと日本語の対応は1か所にまとめる
+
+- `expense` →「支出」のようなコードと日本語の対応（D-5 2-1）は、画面側の1つのファイルにまとめる。同じ言葉が画面ごとにばらばらに書かれて、表記が揺れないようにするため
+
+### 2-6. 書き方をそろえる道具
+
+| 場所 | 道具 | 何をするか | 入れ方 |
+|---|---|---|---|
+| Rails | RuboCop | 書き方のずれや、よくある書き間違いを教えてくれる | Rails で新しくアプリを作ると最初から入っている |
+| 画面 | ESLint | TypeScript・Vue の書き間違いを見つける | 追加する |
+| 画面 | Prettier | 字下げ・空白などの書き方を自動でそろえる | 追加する |
+
+- ESLint・Prettier は React・Vite などを使っておらず、課題の決まりに反しない（D-1 決まりごと）
+
 ## 用語の説明
 
 | 用語 | 説明 |
@@ -97,9 +172,14 @@ frontend/
 | migrate（マイグレーション） | テーブルを作る・変える手順を書いたファイル |
 | .gitignore | Git に「このファイルはリポジトリに入れない」と伝える一覧 |
 | node_modules | 画面を作るための道具の本体が入るフォルダ |
+| スネークケース | 小文字の単語をアンダーバーでつなぐ書き方（`base_balance`） |
+| パスカルケース | 単語の頭をすべて大文字にしてつなぐ書き方（`CsvImporter`） |
+| キャメルケース | 2語目から単語の頭を大文字にしてつなぐ書き方（`formatYen`） |
+| クラス | プログラムの部品のひとまとまり |
 
 ## 改訂履歴
 
 | 日付 | 内容 | 理由 |
 |---|---|---|
 | 2026-11-30 | 新規作成（1. フォルダ構成） | D-7 の1回目で決まったため |
+| 2026-11-30 | 2. 名前の付け方・書き方のルールを追加（ESLint・Prettier の追加を含む） | D-7 の2回目で決まったため |
