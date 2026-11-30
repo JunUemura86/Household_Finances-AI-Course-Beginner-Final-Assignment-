@@ -399,6 +399,101 @@ URL の `session` は「ログインしている状態」のこと。
 - 画面はこの `imported_count` を使って「42件を取り込みました」と表示する
 - `skipped_count` には、API-06 でもう一度確かめて飛ばした重複も含める
 
+### 4-6. API-17 ホーム
+
+`GET /api/dashboard?member_id=1` で返ってくるデータ：
+
+```json
+{
+  "month": "2026-11",
+  "summary": { "income": 450000, "expense": 320000, "diff": 130000 },
+  "assets": { "as_of_month": "2026-10", "total": 5230000, "diff_from_prev": 80000 },
+  "budgets": [
+    { "category_id": 2, "category_name": "外食", "budget": 20000, "spent": 21000, "rate": 105 },
+    { "category_id": 1, "category_name": "食費", "budget": 100000, "spent": 82000, "rate": 82 }
+  ],
+  "upcoming": [
+    { "insurance_id": 5, "product_name": "〇〇医療保険", "notify_type": "renewal",
+      "target_date": "2026-12-12", "days_left": 12 }
+  ]
+}
+```
+
+- `summary`：今月の収入・支出・差額
+- `assets`：月末残高を入力した、いちばん新しい月の合計と、その前の月との差。画面は `as_of_month` を使って「10月末時点」と表示する（その月の月末残高は、次の月に入ってから入力するため）
+- `budgets`：使った割合（`rate`、％）が高い順に3つ。予算は家族全体で1つなので、名義を切り替えても変わらない（F-12）
+- `upcoming`：更新日・満期日まで30日以内の保険。`notify_type` は `renewal`（更新日）か `maturity`（満期日）
+
+### 4-7. API-52 ローンの詳細
+
+`GET /api/loans/3` で返ってくるデータ（借入条件の項目は T-17 と同じなので、一部だけ書いている）：
+
+```json
+{
+  "id": 3,
+  "label": "住宅ローン（夫）",
+  "repayment_method": "equal_payment",
+  "rate_type": "variable",
+  "final_month": "2052-03",
+  "...": "（T-17 のほかの項目）",
+
+  "summary": {
+    "balance": 22000000,
+    "progress_rate": 38,
+    "this_month": { "month": "2026-11", "payment": 85000, "principal": 76000, "interest": 9000 },
+    "current_rate": 0.475,
+    "payoff_month": "2052-03"
+  },
+  "rates": [
+    { "id": 8, "start_month": "2024-04", "rate": 0.375 },
+    { "id": 9, "start_month": "2026-04", "rate": 0.475 }
+  ],
+  "overrides": [
+    { "id": 2, "start_month": "2026-10", "monthly_amount": 85000, "bonus_amount": null }
+  ],
+  "prepayments": [
+    { "id": 1, "paid_month": "2025-06", "amount": 1000000,
+      "prepay_type": "shorten", "target": "monthly", "memo": "" }
+  ],
+  "schedule": [
+    { "month": "2026-11", "rate": 0.475, "payment": 85000, "principal": 76000,
+      "interest": 9000, "balance": 21924000, "is_bonus_month": false, "is_overridden": true }
+  ]
+}
+```
+
+- `summary`：概要タブ。`balance` は今月の返済が終わったあとの残高、`progress_rate` は返済の進み具合（％、小数は切り捨て）
+- `rates`・`overrides`・`prepayments`：金利の変更履歴・返済額の上書き・実際の繰上返済の一覧
+- `schedule`：返済予定表。計算の起点の月から完済までの全部。金額は毎月分とボーナス分を合わせたもの。`is_overridden` が `true` の月に、画面で「上書き」の印を付ける
+- 返済方法などのコード（`equal_payment`＝元利均等、`variable`＝変動 など）は、D-5 で一覧にする
+
+### 4-8. API-65 繰上返済の試算
+
+`GET /api/loans/3/simulation?amount=1000000&month=2027-04` で返ってくるデータ：
+
+```json
+{
+  "loan_id": 3,
+  "amount": 1000000,
+  "month": "2027-04",
+  "current": { "payoff_month": "2052-03", "monthly_payment": 85000 },
+  "shorten": { "interest_saved": 320000, "payoff_month": "2050-09", "monthly_payment": 85000 },
+  "reduce":  { "interest_saved": 180000, "payoff_month": "2052-03", "monthly_payment": 81200 }
+}
+```
+
+- `current`：繰上返済しない場合、`shorten`：期間短縮型、`reduce`：返済額軽減型
+- `interest_saved` は減る利息、`monthly_payment` は繰上返済したあとの毎月の返済額
+- 変動金利のローンは、今の金利がこの先ずっと続くと仮定して計算する（将来の金利は分からないため）。画面にもこの一言を表示する
+- 試算は「毎月分」に対して行う（画面に毎月分／ボーナス分を選ぶ欄がないため）
+
+入力の間違い（422）になる場合：
+
+| 場合 | メッセージの例 |
+|---|---|
+| 金額が、その時点の残高以上 | 金額が残高を超えています |
+| 時期が今月より前、または完済の月より後 | 時期は、今月から完済予定の月までの間で選んでください |
+
 ## 用語の説明
 
 | 用語 | 説明 |
@@ -423,3 +518,4 @@ URL の `session` は「ログインしている状態」のこと。
 | 2026-11-30 | 3. のうち、ログイン・ホーム・資産・設定の API（API-14〜API-42）と消すときのルールを追加 | D-4 の3回目の前半で決まったため |
 | 2026-11-30 | 3. に保険・ローンの API（API-43〜API-65）と固定費との連動を追加。消すときのルールを 3-11 に移した | D-4 の3回目の後半で決まったため |
 | 2026-11-30 | 4. に決まった値の書き方（コード）と、API-01〜03・05・06 の詳しい形を追加 | D-4 の4回目の前半で決まったため |
+| 2026-11-30 | 4. に API-17・API-52・API-65 の詳しい形を追加し、D-4 を完成 | D-4 の4回目の後半で決まったため |
