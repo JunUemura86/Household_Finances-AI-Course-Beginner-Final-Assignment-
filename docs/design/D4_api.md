@@ -458,14 +458,15 @@ URL の `session` は「ログインしている状態」のこと。
   ],
   "schedule": [
     { "month": "2026-11", "rate": 0.475, "payment": 85000, "principal": 76000,
-      "interest": 9000, "balance": 21924000, "is_bonus_month": false, "is_overridden": true }
+      "interest": 9000, "unpaid_interest": 0, "balance": 21924000,
+      "is_bonus_month": false, "is_overridden": true }
   ]
 }
 ```
 
 - `summary`：概要タブ。`balance` は今月の返済が終わったあとの残高、`progress_rate` は返済の進み具合（％、小数は切り捨て）
 - `rates`・`overrides`・`prepayments`：金利の変更履歴・返済額の上書き・実際の繰上返済の一覧
-- `schedule`：返済予定表。計算の起点の月から完済までの全部。金額は毎月分とボーナス分を合わせたもの。`is_overridden` が `true` の月に、画面で「上書き」の印を付ける
+- `schedule`：返済予定表。計算の起点の月から完済までの全部。金額は毎月分とボーナス分を合わせたもの。`is_overridden` が `true` の月に、画面で「上書き」の印を付ける。`unpaid_interest` は、5年ルールで払いきれずに持ち越した利息（未払利息）の残り（D-6 4-5）
 - 返済方法などのコード（`equal_payment`＝元利均等、`variable`＝変動 など）は、D-5 で一覧にする
 
 ### 4-8. API-65 繰上返済の試算
@@ -521,3 +522,4 @@ URL の `session` は「ログインしている状態」のこと。
 | 2026-11-30 | 4. に決まった値の書き方（コード）と、API-01〜03・05・06 の詳しい形を追加 | D-4 の4回目の前半で決まったため |
 | 2026-11-30 | 4. に API-17・API-52・API-65 の詳しい形を追加し、D-4 を完成 | D-4 の4回目の後半で決まったため |
 | 2026-11-30 | 2-1 に、CSV から取り込んだ収支は日付・金額・支出先・カードを直せないことを追記 | D-6 で決まったため |
+| 2026-11-30 | 4-7 の返済予定表に unpaid_interest（未払利息）を追加 | D-6 で、5年ルールの未払利息を表示すると決めたため |

@@ -318,6 +318,7 @@
 | repayment_method | VARCHAR(20) | × | `equal_payment` / `equal_principal` |
 | rate_type | VARCHAR(20) | × | `fixed` / `variable` |
 | five_year_rule | BOOLEAN | × | 最初は false |
+| next_review_month | DATE | ○ | 次に返済額を見直す月。5年ルールありのときだけ入れる（D-6 4-5） |
 | pay_day | INT | × | 1〜31 |
 | bonus_month_1 | INT | ○ | 1〜12 |
 | bonus_month_2 | INT | ○ | 1〜12 |
@@ -419,3 +420,4 @@ Rails の最初のデータを入れる仕組み（seeds）で入れる。
 | 2026-11-30 | 3. 名義・口座・家計簿のテーブル（T-01〜T-11）を追加。T-04 の year_month を balance_month に変えた | D-5 の3回目で決まったため |
 | 2026-11-30 | 4. 保険・ローン・ログインのテーブル（T-12〜T-21）、一緒に消すもの、最初に入れておくデータを追加し、D-5 を完成 | D-5 の4回目で決まったため |
 | 2026-11-30 | T-10 に recorded_through（どの日まで記録したか）を追加 | D-6 で、利用者が消した収支を作り直さないために必要になったため |
+| 2026-11-30 | T-17 に next_review_month（次に返済額を見直す月）を追加 | D-6 で、5年ごとの見直しの月が分からないと計算できないと分かったため |
