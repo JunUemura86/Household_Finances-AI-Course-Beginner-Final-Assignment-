@@ -89,6 +89,149 @@
 - ログインの入館証は Cookie の中に入るので、テーブルはいらない
 - 毎朝9時の処理を、PC が消えていた日の分もあとでまとめて行うために、記録用のテーブルがいるかは D-6 で決める（DQ-04）
 
+## 3. 名義・口座・家計簿のテーブル（T-01〜T-11）
+
+### 3-0. 表の見方
+
+- どのテーブルにも、id（BIGINT・自動で付く番号）、created_at・updated_at（DATETIME）がある。下の表では省く
+- 「空」の列：× は空を許さない（NOT NULL）、○ は空でもよい
+- 「最初は true」は、何も入れずに作ったときの値（初期値）
+- 一意制約は、同じ組み合わせを2つ入れさせない決まり
+
+### 3-1. 名義・口座・カード
+
+**T-01 members（名義）**
+
+| 項目 | 型 | 空 | 備考 |
+|---|---|---|---|
+| name | VARCHAR(255) | × | |
+| sort_order | INT | × | |
+
+**T-02 accounts（口座）**
+
+| 項目 | 型 | 空 | 備考 |
+|---|---|---|---|
+| member_id | BIGINT | × | 外部キー → members |
+| bank_name | VARCHAR(255) | × | |
+| label | VARCHAR(255) | × | |
+| is_active | BOOLEAN | × | 最初は true |
+| sort_order | INT | × | |
+
+**T-03 cards（カード）**
+
+| 項目 | 型 | 空 | 備考 |
+|---|---|---|---|
+| member_id | BIGINT | × | 外部キー → members |
+| company | VARCHAR(20) | × | コード（`rakuten`） |
+| label | VARCHAR(255) | × | |
+| debit_account_id | BIGINT | × | 外部キー → accounts |
+| is_active | BOOLEAN | × | 最初は true |
+
+**T-04 balances（月末残高）**
+
+| 項目 | 型 | 空 | 備考 |
+|---|---|---|---|
+| account_id | BIGINT | × | 外部キー → accounts |
+| balance_month | DATE | × | その月の1日 |
+| amount | INT | × | |
+
+- 一意制約：account_id ＋ balance_month（同じ口座・同じ月は1つだけ）
+- 項目名は、要件定義書では year_month だったが、balance_month に変えた。YEAR_MONTH は MySQL が自分で使う言葉（予約語）で、項目名に使うと書き間違いの原因になるため
+
+### 3-2. 家計簿
+
+**T-05 categories（費目）**
+
+| 項目 | 型 | 空 | 備考 |
+|---|---|---|---|
+| name | VARCHAR(255) | × | |
+| kind | VARCHAR(20) | × | `income` / `expense` |
+| is_active | BOOLEAN | × | 最初は true |
+| sort_order | INT | × | |
+
+**T-06 category_rules（振り分けルール）**
+
+| 項目 | 型 | 空 | 備考 |
+|---|---|---|---|
+| keyword | VARCHAR(255) | × | 一意制約（同じキーワードは1つだけ。API-06 で上書きするため） |
+| category_id | BIGINT | × | 外部キー → categories |
+
+**T-07 transactions（収支）**
+
+| 項目 | 型 | 空 | 備考 |
+|---|---|---|---|
+| date | DATE | × | インデックス（月ごとの一覧を速く出すため） |
+| kind | VARCHAR(20) | × | `income` / `expense` |
+| amount | INT | × | |
+| payee | VARCHAR(255) | ○ | |
+| account_id | BIGINT | ○ | 外部キー → accounts |
+| card_id | BIGINT | ○ | 外部キー → cards |
+| memo | TEXT | ○ | |
+| source | VARCHAR(20) | × | `manual` / `csv` / `recurring` |
+| csv_import_id | BIGINT | ○ | 外部キー → csv_imports |
+| recurring_id | BIGINT | ○ | 外部キー → recurrings。固定費を消したら、データベースが自動で空にする（ON DELETE SET NULL） |
+
+- 一意制約：recurring_id ＋ date（同じ固定費・同じ日付の収支は1つだけ）。recurring_id が空のもの（手入力・CSV）は対象外
+- 固定費を消しても、記録された収支は残す（D-4 API-13）。収支が、消えた固定費を指したままにならないよう、自動で空にする
+
+**T-08 csv_imports（取り込み履歴）**
+
+| 項目 | 型 | 空 | 備考 |
+|---|---|---|---|
+| card_id | BIGINT | × | 外部キー → cards |
+| file_name | VARCHAR(255) | × | |
+| imported_at | DATETIME | × | |
+| row_count | INT | × | |
+| skipped_count | INT | × | |
+
+**T-09 budgets（予算）**
+
+| 項目 | 型 | 空 | 備考 |
+|---|---|---|---|
+| category_id | BIGINT | × | 外部キー → categories |
+| target_month | DATE | ○ | 空なら毎月の金額 |
+| amount | INT | × | |
+
+**T-10 recurrings（固定費）**
+
+| 項目 | 型 | 空 | 備考 |
+|---|---|---|---|
+| name | VARCHAR(255) | × | |
+| amount | INT | ○ | ローンから作られたものは空 |
+| category_id | BIGINT | × | 外部キー → categories |
+| account_id | BIGINT | × | 外部キー → accounts |
+| cycle_months | INT | × | |
+| pay_day | INT | × | 1〜31 |
+| start_month | DATE | × | |
+| end_month | DATE | ○ | |
+| insurance_id | BIGINT | ○ | 外部キー → insurances。一意制約（1つの保険に固定費は1つ） |
+| loan_id | BIGINT | ○ | 外部キー → loans。一意制約（1つのローンに固定費は1つ） |
+| is_active | BOOLEAN | × | 最初は true |
+
+**T-11 transaction_items（収支の費目）**
+
+| 項目 | 型 | 空 | 備考 |
+|---|---|---|---|
+| transaction_id | BIGINT | × | 外部キー → transactions |
+| category_id | BIGINT | × | 外部キー → categories |
+| amount | INT | ○ | 空なら均等に分ける |
+| sort_order | INT | × | |
+
+- 一意制約：transaction_id ＋ category_id（同じ収支に同じ費目は1つだけ）
+
+### 3-3. インデックス
+
+- 外部キーの項目には、MySQL が自動でインデックスを付ける
+- 自分で付けるのは、収支の date だけ。10年分でも3万件ほどなので、これで十分速く動く（NF-06）
+
+### 3-4. データベースでは守らず、アプリで確かめる決まり
+
+| 決まり | データベースで守らない理由 |
+|---|---|
+| 収支は、口座とカードのどちらか一方だけを入れる | 2つの項目にまたがる決まりで、アプリで確かめるほうが分かりやすいメッセージを出せるため |
+| CSV の重複チェック（同じカード・同じ日付・同じ支出先・同じ金額） | 同じ日に同じお店で同じ金額の買い物を、本当に2回することもあるため。手入力では禁止しない |
+| 「毎月の予算」（target_month が空）は、同じ費目に1つだけ | MySQL の一意制約は、空の値どうしを「重複」とみなさないため |
+
 ## 用語の説明
 
 | 用語 | 説明 |
@@ -99,6 +242,9 @@
 | 外部キー | ほかのテーブルの番号を指す項目。指す先が本当にあるかを、データベースが確かめる |
 | NOT NULL | 空（null）を許さない設定 |
 | UTC | 世界の標準時。日本時間より9時間遅い |
+| 一意制約 | 同じ値（組み合わせ）を2つ入れさせない決まり |
+| 予約語 | MySQL が自分で使うために取ってある言葉。項目名に使うと書き間違いの原因になる |
+| ON DELETE SET NULL | 指している先が消えたら、指している項目を自動で空にする設定 |
 
 ## 改訂履歴
 
@@ -106,3 +252,4 @@
 |---|---|---|
 | 2026-11-30 | 新規作成（1. 共通のルール） | D-5 の1回目で決まったため |
 | 2026-11-30 | 2. コードの一覧、T-15 の見直し、T-21 の追加、Rails が自動で作るテーブルを追加 | D-5 の2回目で決まったため |
+| 2026-11-30 | 3. 名義・口座・家計簿のテーブル（T-01〜T-11）を追加。T-04 の year_month を balance_month に変えた | D-5 の3回目で決まったため |
