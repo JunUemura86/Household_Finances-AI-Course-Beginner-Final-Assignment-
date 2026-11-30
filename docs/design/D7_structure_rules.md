@@ -13,7 +13,9 @@ Household_Finances/
 ├── docs/                 設計書・要件定義書
 ├── backend/              サーバー（Rails）
 ├── frontend/             画面（Vue ＋ TypeScript ＋ webpack）
-├── docker-compose.yml    Rails と MySQL をまとめて起動する設定
+├── infra/                AWS に作るものを書いた Terraform のファイル（D-9 3）
+├── docker-compose.yml    自宅用：Rails と MySQL をまとめて起動する設定
+├── docker-compose.aws.yml  AWS 用：Rails・nginx・certbot を起動する設定（D-9 3-3）
 ├── .env.example          秘密の値の「名前だけ」を書いた見本（値は書かない）
 ├── .gitignore            リポジトリに入れないものの一覧
 └── README.md
@@ -85,6 +87,7 @@ frontend/
 | `backend/public/` の中の、できあがった画面のファイル | 元のファイル（frontend/）から作り直せるため |
 | `frontend/node_modules/` | 道具の本体。`package.json` から入れ直せるため |
 | `*.csv` | カードの明細（本物の家計のデータ）を、うっかり入れないように |
+| `infra/` の state（`*.tfstate`）と、値を書いたファイル（`*.tfvars`） | データベースのパスワードや、家の IP アドレスが入るため（D-9 3-2） |
 
 ## 2. 名前の付け方・書き方のルール
 
@@ -216,6 +219,7 @@ frontend/
 | `BACKUP_DIR` | バックアップ先のフォルダ（NF-21） | PC ごとの値 |
 | `DB_HOST`・`DB_NAME`・`DB_USERNAME` | データベースの場所と名前 | PC ごとの値 |
 | `APP_HTTPS` | HTTPS で動かすか。AWS のときだけ `true` にし、Cookie を HTTPS のときだけ送る（D-9 2-4） | 動かす場所ごとの値 |
+| `MAIL_ENABLED` | お知らせメールを送るか。自宅では `true`、AWS では `false`（送らずにログに残す：D-9 3-5） | 動かす場所ごとの値 |
 
 - パスワードのハッシュは、パスワードを打ち込むと作ってくれる小さな手順を用意し、README に使い方を書く。パスワードそのものは、どこにも保存しない
 - Rails の「暗号化した設定ファイル（credentials）」は使わない。D-2 で `.env` に決めていて、秘密の値の置き場所を1つにまとめたいため
@@ -247,3 +251,4 @@ frontend/
 | 2026-11-30 | 2. 名前の付け方・書き方のルールを追加（ESLint・Prettier の追加を含む） | D-7 の2回目で決まったため |
 | 2026-11-30 | 3. 使う道具のバージョンと、秘密の値の扱いを追加し、D-7 を完成 | D-7 の3回目で決まったため |
 | 2026-12-01 | 3-2 の .env の一覧に APP_HTTPS を追加 | D-9 で、AWS のときだけ HTTPS の設定にすると決めたため |
+| 2026-12-01 | 1-1 に infra/ と docker-compose.aws.yml、1-5 に Terraform の state などのファイル、3-2 に MAIL_ENABLED を追加 | D-9 で、AWS の作り方とメールの扱いが決まったため |
