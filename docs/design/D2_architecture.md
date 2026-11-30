@@ -6,28 +6,29 @@ AWS で動かすときの構成は [D-9 AWS デプロイ設計](README.md) で�
 ## 構成図（自宅の PC で動かすとき）
 
 ```mermaid
-flowchart LR
-    subgraph HOME["家の Wi-Fi"]
-        PHONE["スマホ・PC のブラウザ<br>（夫・妻）"]
-        subgraph MAC["自宅の PC（Mac）"]
-            subgraph DOCKER["Docker"]
-                APP["app<br>Rails<br>・画面のファイルを届ける<br>・API<br>・定時処理（Solid Queue）"]
-                DB[("db<br>MySQL 8")]
-            end
-            PDF[["PDF の保存場所"]]
-            ENV[["設定ファイル（.env）<br>パスワード・Gmail の設定"]]
-        end
-        BACKUP[["バックアップ先<br>外付けディスク・iCloud Drive など"]]
+flowchart TB
+    PHONE["ブラウザ（スマホ・PC）"]
+
+    subgraph MAC["自宅の PC（Mac）"]
+        APP["app：Rails（Docker）"]
+        DB[("db：MySQL 8（Docker）")]
+        PDF["PDF の保存場所"]
+        ENV["設定ファイル（.env）"]
     end
+
+    BACKUP["バックアップ先"]
     GMAIL["Gmail"]
 
-    PHONE -- "画面・API" --> APP
+    PHONE -->|画面・API| APP
+    ENV -.->|読み込む| APP
     APP --> DB
     APP --> PDF
-    ENV -. "読み込む" .-> APP
-    APP -- "毎日コピー" --> BACKUP
-    APP -- "通知メール" --> GMAIL
+    APP -->|毎日コピー| BACKUP
+    APP -->|通知メール| GMAIL
 ```
+
+- ブラウザ・自宅の PC・バックアップ先は、すべて家の Wi-Fi の中にある
+- app と db は、Docker の中で動いている
 
 ## 部品の役割
 
@@ -65,3 +66,4 @@ flowchart LR
 | 日付 | 内容 | 理由 |
 |---|---|---|
 | 2026-11-30 | 新規作成 | － |
+| 2026-11-30 | 構成図を、枠を1つにしたシンプルな縦長の図に描き直した（内容は同じ） | プレビューで線や矢印がずれて表示されたため |
