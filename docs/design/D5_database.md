@@ -232,6 +232,168 @@
 | CSV の重複チェック（同じカード・同じ日付・同じ支出先・同じ金額） | 同じ日に同じお店で同じ金額の買い物を、本当に2回することもあるため。手入力では禁止しない |
 | 「毎月の予算」（target_month が空）は、同じ費目に1つだけ | MySQL の一意制約は、空の値どうしを「重複」とみなさないため |
 
+## 4. 保険・ローン・ログインのテーブル（T-12〜T-21）
+
+表の見方は 3-0 と同じ。
+
+### 4-1. 保険
+
+**T-12 insurance_types（保険の種類）**
+
+| 項目 | 型 | 空 | 備考 |
+|---|---|---|---|
+| name | VARCHAR(255) | × | |
+| is_active | BOOLEAN | × | 最初は true |
+| sort_order | INT | × | |
+
+**T-13 insurances（保険）**
+
+| 項目 | 型 | 空 | 備考 |
+|---|---|---|---|
+| insurance_type_id | BIGINT | × | 外部キー → insurance_types |
+| company | VARCHAR(255) | × | |
+| product_name | VARCHAR(255) | × | |
+| contractor_member_id | BIGINT | × | 外部キー → members |
+| insured_name | VARCHAR(255) | × | |
+| beneficiary_name | VARCHAR(255) | ○ | |
+| purpose | TEXT | × | 長い文章が入るため |
+| coverage_period | VARCHAR(255) | ○ | |
+| start_date | DATE | × | |
+| renewal_date | DATE | ○ | |
+| maturity_date | DATE | ○ | |
+| premium | INT | × | |
+| premium_cycle_months | INT | × | 0＝一括払い済み |
+| payment_account_id | BIGINT | ○ | 外部キー → accounts |
+| payment_card_id | BIGINT | ○ | 外部キー → cards |
+| memo | TEXT | ○ | |
+| is_active | BOOLEAN | × | 最初は true |
+
+**T-14 insurance_coverages（保障内容）**
+
+| 項目 | 型 | 空 | 備考 |
+|---|---|---|---|
+| insurance_id | BIGINT | × | 外部キー → insurances |
+| name | VARCHAR(255) | × | |
+| amount | INT | ○ | |
+| unit | VARCHAR(255) | ○ | 自由に書ける文字（コードにしない：2-1） |
+| note | VARCHAR(255) | ○ | |
+| sort_order | INT | × | |
+
+**T-15 insurance_pdfs（保険の書類）**
+
+| 項目 | 型 | 空 | 備考 |
+|---|---|---|---|
+| insurance_id | BIGINT | × | 外部キー → insurances |
+
+- ファイルそのものは Active Storage がつなぐ（2-2）
+
+**T-16 notification_logs（通知の送信履歴）**
+
+| 項目 | 型 | 空 | 備考 |
+|---|---|---|---|
+| insurance_id | BIGINT | × | 外部キー → insurances |
+| notify_type | VARCHAR(20) | × | `renewal` / `maturity` |
+| target_date | DATE | × | |
+| days_before | INT | × | 30 または 7 |
+| sent_at | DATETIME | × | |
+| result | VARCHAR(20) | × | `success` / `failure` |
+
+### 4-2. ローン
+
+**T-17 loans（ローン）**
+
+| 項目 | 型 | 空 | 備考 |
+|---|---|---|---|
+| member_id | BIGINT | × | 外部キー → members |
+| account_id | BIGINT | × | 外部キー → accounts |
+| label | VARCHAR(255) | × | |
+| loan_type | VARCHAR(20) | × | `housing` / `car` / `other` |
+| lender | VARCHAR(255) | × | |
+| original_principal | INT | × | |
+| final_month | DATE | × | |
+| base_month | DATE | × | |
+| base_balance | INT | × | |
+| base_bonus_balance | INT | × | 最初は 0 |
+| repayment_method | VARCHAR(20) | × | `equal_payment` / `equal_principal` |
+| rate_type | VARCHAR(20) | × | `fixed` / `variable` |
+| five_year_rule | BOOLEAN | × | 最初は false |
+| pay_day | INT | × | 1〜31 |
+| bonus_month_1 | INT | ○ | 1〜12 |
+| bonus_month_2 | INT | ○ | 1〜12 |
+| is_active | BOOLEAN | × | 最初は true |
+
+**T-18 loan_rates（金利の変更履歴）**
+
+| 項目 | 型 | 空 | 備考 |
+|---|---|---|---|
+| loan_id | BIGINT | × | 外部キー → loans |
+| start_month | DATE | × | |
+| rate | DECIMAL(6,3) | × | |
+
+- 一意制約：loan_id ＋ start_month（同じローンの同じ月に、金利は1つだけ）
+
+**T-19 loan_overrides（返済額の上書き）**
+
+| 項目 | 型 | 空 | 備考 |
+|---|---|---|---|
+| loan_id | BIGINT | × | 外部キー → loans |
+| start_month | DATE | × | |
+| monthly_amount | INT | × | |
+| bonus_amount | INT | ○ | |
+
+- 一意制約：loan_id ＋ start_month（同じローンの同じ月に、上書きは1つだけ）
+
+**T-20 loan_prepayments（実際の繰上返済）**
+
+| 項目 | 型 | 空 | 備考 |
+|---|---|---|---|
+| loan_id | BIGINT | × | 外部キー → loans |
+| paid_month | DATE | × | |
+| amount | INT | × | |
+| prepay_type | VARCHAR(20) | × | `shorten` / `reduce` |
+| target | VARCHAR(20) | × | `monthly` / `bonus` |
+| memo | TEXT | ○ | |
+
+- 一意制約はなし。同じ月に「毎月分」と「ボーナス分」の両方を繰上返済することもあるため
+
+### 4-3. ログイン
+
+**T-21 login_locks（ログインのロック）**
+
+| 項目 | 型 | 空 | 備考 |
+|---|---|---|---|
+| failed_count | INT | × | 最初は 0 |
+| locked_until | DATETIME | ○ | |
+
+### 4-4. 親を消すときに一緒に消すもの
+
+アプリが消す（1-3）。
+
+| 親 | 一緒に消すもの |
+|---|---|
+| 保険 | 保障内容、PDF（ファイルも）、通知の送信履歴、ひもづく固定費 |
+| ローン | 金利の変更履歴、返済額の上書き、実際の繰上返済、ひもづく固定費 |
+
+- 固定費が消えると、記録された収支の recurring_id は自動で空になる（3-2 T-07）
+
+### 4-5. データベースでは守らず、アプリで確かめる決まり（3-4 の続き）
+
+| 決まり | データベースで守らない理由 |
+|---|---|
+| 保険は、一括払い済み以外なら、口座かカードのどちらか一方を入れる | 収支と同じく、2つの項目にまたがる決まりのため |
+| 同じお知らせ（同じ保険・種類・対象の日付・何日前）で「成功」したものは2回送らない | 「失敗」したものは送り直したいので、一意制約にできないため |
+
+### 4-6. 最初に入れておくデータ
+
+Rails の最初のデータを入れる仕組み（seeds）で入れる。
+
+| テーブル | 入れるもの |
+|---|---|
+| T-01 members | 夫、妻 |
+| T-05 categories | 支出20個・収入4個（要件定義書 ③-5 のとおり） |
+| T-12 insurance_types | 11個（要件定義書 ③-5 のとおり） |
+| T-21 login_locks | 1行（failed_count は 0） |
+
 ## 用語の説明
 
 | 用語 | 説明 |
@@ -245,6 +407,7 @@
 | 一意制約 | 同じ値（組み合わせ）を2つ入れさせない決まり |
 | 予約語 | MySQL が自分で使うために取ってある言葉。項目名に使うと書き間違いの原因になる |
 | ON DELETE SET NULL | 指している先が消えたら、指している項目を自動で空にする設定 |
+| seeds | アプリを使い始めるときに、最初のデータをまとめて入れる Rails の仕組み |
 
 ## 改訂履歴
 
@@ -253,3 +416,4 @@
 | 2026-11-30 | 新規作成（1. 共通のルール） | D-5 の1回目で決まったため |
 | 2026-11-30 | 2. コードの一覧、T-15 の見直し、T-21 の追加、Rails が自動で作るテーブルを追加 | D-5 の2回目で決まったため |
 | 2026-11-30 | 3. 名義・口座・家計簿のテーブル（T-01〜T-11）を追加。T-04 の year_month を balance_month に変えた | D-5 の3回目で決まったため |
+| 2026-11-30 | 4. 保険・ローン・ログインのテーブル（T-12〜T-21）、一緒に消すもの、最初に入れておくデータを追加し、D-5 を完成 | D-5 の4回目で決まったため |
