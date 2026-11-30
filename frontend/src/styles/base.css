@@ -1,0 +1,103 @@
+/* 全体の見た目（D-3 4） */
+:root {
+  --color-primary: #2f5d8a; /* 落ち着いた青 */
+  --color-primary-dark: #244a6e;
+  --color-primary-light: #e8f0f8;
+  --color-text: #1f2933;
+  --color-sub: #5f6b7a;
+  --color-border: #d9dee5;
+  --color-bg: #f5f7fa;
+  --color-surface: #ffffff;
+  --color-income: #1e8e3e; /* 収入は緑 */
+  --color-danger: #c62828; /* 予算オーバー・マイナスは赤 */
+  --radius: 8px;
+  --shadow: 0 2px 8px rgba(31, 41, 51, 0.12);
+  --menu-width: 200px;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-family:
+    -apple-system, BlinkMacSystemFont, 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Noto Sans JP',
+    'Yu Gothic UI', sans-serif;
+  font-size: 16px; /* スマホでも読みやすく（NF-02） */
+  line-height: 1.6;
+}
+
+h1,
+h2,
+h3 {
+  line-height: 1.3;
+}
+
+a {
+  color: var(--color-primary);
+}
+
+/* ボタンは指で押しやすい高さにする（NF-02） */
+button,
+.button {
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  cursor: pointer;
+}
+
+button.primary,
+.button.primary {
+  border-color: var(--color-primary);
+  background: var(--color-primary);
+  color: #fff;
+}
+
+button.primary:hover {
+  background: var(--color-primary-dark);
+}
+
+button.danger {
+  border-color: var(--color-danger);
+  background: var(--color-danger);
+  color: #fff;
+}
+
+button:focus-visible,
+a:focus-visible {
+  outline: 3px solid var(--color-primary-light);
+  outline-offset: 2px;
+}
+
+.card {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  padding: 16px;
+}
+
+.income {
+  color: var(--color-income);
+}
+
+.danger-text {
+  color: var(--color-danger);
+}
+
+.sub-text {
+  color: var(--color-sub);
+  font-size: 14px;
+}

@@ -1,0 +1,31 @@
+# リポジトリに入れないもの（D-7 1-5、D-9 3-2）
+
+# 秘密の値（NF-07）
+.env
+.env.*
+!.env.example
+
+# 保険の PDF（本物の書類）
+backend/storage/
+
+# できあがった画面のファイル（frontend/ から作り直せる）
+backend/public/index.html
+backend/public/assets/
+
+# 画面を作る道具の本体
+node_modules/
+
+# カードの明細（本物の家計のデータ）
+*.csv
+
+# Terraform の記録と、値を書いたファイル（パスワード・家の IP アドレスが入る）
+infra/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+
+# Claude Code の個人設定
+.claude/settings.local.json
+
+# Mac が自動で作るファイル
+.DS_Store
