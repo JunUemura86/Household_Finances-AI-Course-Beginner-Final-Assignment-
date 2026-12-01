@@ -1,6 +1,11 @@
 // メニューと画面の切り替え（D-3 1、D-7 2-4）
 import { createRouter, createWebHistory } from 'vue-router'
 import HomeView from '@/views/HomeView.vue'
+import TransactionListView from '@/views/TransactionListView.vue'
+import CsvImportView from '@/views/CsvImportView.vue'
+import ReportView from '@/views/ReportView.vue'
+import BudgetView from '@/views/BudgetView.vue'
+import RecurringListView from '@/views/RecurringListView.vue'
 import ComingSoonView from '@/views/ComingSoonView.vue'
 
 declare module 'vue-router' {
@@ -17,15 +22,11 @@ export const router = createRouter({
   history: createWebHistory(),
   routes: [
     { path: '/', component: HomeView, meta: { title: 'ホーム' } },
-    { path: '/transactions', component: ComingSoonView, meta: { title: '収支一覧', round: 2 } },
-    {
-      path: '/transactions/import',
-      component: ComingSoonView,
-      meta: { title: 'CSV 取り込み', round: 2 },
-    },
-    { path: '/reports', component: ComingSoonView, meta: { title: 'レポート', round: 2 } },
-    { path: '/budgets', component: ComingSoonView, meta: { title: '予算', round: 2 } },
-    { path: '/recurrings', component: ComingSoonView, meta: { title: '固定費', round: 2 } },
+    { path: '/transactions', component: TransactionListView, meta: { title: '収支一覧' } },
+    { path: '/transactions/import', component: CsvImportView, meta: { title: 'CSV 取り込み' } },
+    { path: '/reports', component: ReportView, meta: { title: 'レポート' } },
+    { path: '/budgets', component: BudgetView, meta: { title: '予算' } },
+    { path: '/recurrings', component: RecurringListView, meta: { title: '固定費' } },
     { path: '/assets', component: ComingSoonView, meta: { title: '資産', round: 3 } },
     { path: '/insurances', component: ComingSoonView, meta: { title: '保険', round: 3 } },
     { path: '/insurances/new', component: ComingSoonView, meta: { title: '保険の登録', round: 3 } },

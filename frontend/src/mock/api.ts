@@ -1,0 +1,233 @@
+// 画面モック用の計算（本番ではサーバーが計算して API で返す部分：D-4、D-6）
+import { mockDb } from './data'
+import type { Category, ComputedItem, Transaction } from '@/types/models'
+import { addMonths, daysUntil, monthOf } from '@/utils/date'
+
+// ---- 名前を引く ----
+
+export function categoryName(id: number): string {
+  return mockDb.categories.find((c) => c.id === id)?.name ?? '（不明）'
+}
+
+export function accountLabel(id: number): string {
+  const a = mockDb.accounts.find((x) => x.id === id)
+  return a ? `${a.bank_name} ${a.label}` : '（不明）'
+}
+
+export function memberName(id: number): string {
+  return mockDb.members.find((m) => m.id === id)?.name ?? ''
+}
+
+/** 支払いの呼び名（口座かカード） */
+export function paymentLabel(t: Pick<Transaction, 'account_id' | 'card_id'>): string {
+  if (t.card_id) return mockDb.cards.find((c) => c.id === t.card_id)?.label ?? ''
+  if (t.account_id) return accountLabel(t.account_id)
+  return ''
+}
+
+/** 収支がどちらの名義のものか（口座・カードの名義から決まる：③-4 のルール） */
+export function memberOf(t: Pick<Transaction, 'account_id' | 'card_id'>): number | null {
+  if (t.card_id) return mockDb.cards.find((c) => c.id === t.card_id)?.member_id ?? null
+  if (t.account_id) return mockDb.accounts.find((a) => a.id === t.account_id)?.member_id ?? null
+  return null
+}
+
+export function expenseCategories(): Category[] {
+  return mockDb.categories.filter((c) => c.kind === 'expense')
+}
+
+// ---- 費目ごとの金額（T-11 のルール） ----
+
+/**
+ * 金額をどれにも入れていなければ均等に分け、端数は最初の費目に入れる。
+ * 2つ目以降に金額を入れていれば、最初の費目は「残り」になる。
+ */
+export function computeItems(t: Pick<Transaction, 'amount' | 'items'>): ComputedItem[] {
+  const items = t.items
+  if (items.length === 0) return []
+  const rest = items.slice(1)
+  const fixed = rest.some((i) => i.amount !== null)
+  let amounts: number[]
+  if (fixed) {
+    const restSum = rest.reduce((sum, i) => sum + (i.amount ?? 0), 0)
+    amounts = [t.amount - restSum, ...rest.map((i) => i.amount ?? 0)]
+  } else {
+    const each = Math.trunc(t.amount / items.length)
+    const remainder = t.amount - each * items.length
+    amounts = items.map((_, index) => (index === 0 ? each + remainder : each))
+  }
+  return items.map((item, index) => ({
+    ...item,
+    category_name: categoryName(item.category_id),
+    computed_amount: amounts[index],
+  }))
+}
+
+// ---- 一覧・集計 ----
+
+/** その月の収支（API-01）。memberId が null なら夫婦合計 */
+export function transactionsOf(month: string, memberId: number | null): Transaction[] {
+  return mockDb.transactions.filter(
+    (t) => monthOf(t.date) === month && (memberId === null || memberOf(t) === memberId),
+  )
+}
+
+export interface MonthSummary {
+  income: number
+  expense: number
+  diff: number
+}
+
+export function summaryOf(month: string, memberId: number | null): MonthSummary {
+  let income = 0
+  let expense = 0
+  for (const t of transactionsOf(month, memberId)) {
+    if (t.kind === 'income') income += t.amount
+    else expense += t.amount
+  }
+  return { income, expense, diff: income - expense }
+}
+
+/** 費目ごとの支出（分けた金額で集計する：T-11） */
+export function expenseByCategory(
+  month: string,
+  memberId: number | null,
+): { category_id: number; name: string; amount: number }[] {
+  const totals = new Map<number, number>()
+  for (const t of transactionsOf(month, memberId)) {
+    if (t.kind !== 'expense') continue
+    for (const item of computeItems(t)) {
+      totals.set(item.category_id, (totals.get(item.category_id) ?? 0) + item.computed_amount)
+    }
+  }
+  return [...totals.entries()]
+    .map(([category_id, amount]) => ({ category_id, name: categoryName(category_id), amount }))
+    .filter((row) => row.amount > 0)
+    .sort((a, b) => b.amount - a.amount)
+}
+
+/** 支出先ランキング（F-32） */
+export function payeeRanking(
+  month: string,
+  memberId: number | null,
+  limit = 10,
+): { payee: string; amount: number; count: number }[] {
+  const totals = new Map<string, { amount: number; count: number }>()
+  for (const t of transactionsOf(month, memberId)) {
+    if (t.kind !== 'expense' || !t.payee) continue
+    const row = totals.get(t.payee) ?? { amount: 0, count: 0 }
+    row.amount += t.amount
+    row.count += 1
+    totals.set(t.payee, row)
+  }
+  return [...totals.entries()]
+    .map(([payee, row]) => ({ payee, ...row }))
+    .sort((a, b) => b.amount - a.amount)
+    .slice(0, limit)
+}
+
+/** 選んだ月までの12か月の収入・支出（F-10） */
+export function trendOf(
+  month: string,
+  memberId: number | null,
+): { month: string; income: number; expense: number }[] {
+  return Array.from({ length: 12 }, (_, i) => {
+    const m = addMonths(month, i - 11)
+    const s = summaryOf(m, memberId)
+    return { month: m, income: s.income, expense: s.expense }
+  })
+}
+
+// ---- 予算（API-08） ----
+
+export interface BudgetStatus {
+  category_id: number
+  name: string
+  monthly: number | null
+  month_only: number | null
+  budget: number
+  spent: number
+  rate: number
+}
+
+/** 予算を決めている費目の、予算・使った金額・使った割合。予算は家族全体で1つ（F-12） */
+export function budgetStatusOf(month: string): BudgetStatus[] {
+  const spentByCategory = new Map(
+    expenseByCategory(month, null).map((row) => [row.category_id, row.amount]),
+  )
+  const result: BudgetStatus[] = []
+  for (const c of expenseCategories()) {
+    const monthly =
+      mockDb.budgets.find((b) => b.category_id === c.id && b.target_month === null)?.amount ?? null
+    const monthOnly =
+      mockDb.budgets.find((b) => b.category_id === c.id && b.target_month === month)?.amount ?? null
+    // 「この月だけの金額」があれば、「毎月の金額」より優先する（T-09）
+    const budget = monthOnly ?? monthly
+    if (budget === null) continue
+    const spent = spentByCategory.get(c.id) ?? 0
+    result.push({
+      category_id: c.id,
+      name: c.name,
+      monthly,
+      month_only: monthOnly,
+      budget,
+      spent,
+      rate: budget > 0 ? Math.round((spent / budget) * 100) : 0,
+    })
+  }
+  return result
+}
+
+// ---- 資産・お知らせ（ホーム：API-17） ----
+
+/** 月末残高を入力した、いちばん新しい月の合計と、その前の月との差（D-4 4-6） */
+export function assetSummaryOf(memberId: number | null): {
+  as_of_month: string | null
+  total: number
+  diff_from_prev: number
+} {
+  const accountIds = mockDb.accounts
+    .filter((a) => memberId === null || a.member_id === memberId)
+    .map((a) => a.id)
+  const rows = mockDb.balances.filter((b) => accountIds.includes(b.account_id))
+  if (rows.length === 0) return { as_of_month: null, total: 0, diff_from_prev: 0 }
+  const latest = rows
+    .map((b) => b.balance_month)
+    .sort()
+    .at(-1) as string
+  const prev = addMonths(latest, -1)
+  const sum = (month: string) =>
+    rows.filter((b) => b.balance_month === month).reduce((s, b) => s + b.amount, 0)
+  return { as_of_month: latest, total: sum(latest), diff_from_prev: sum(latest) - sum(prev) }
+}
+
+/** 更新日・満期日まで30日以内の保険（NF-19） */
+export function upcomingInsurances(): {
+  insurance_id: number
+  product_name: string
+  notify_type: 'renewal' | 'maturity'
+  target_date: string
+  days_left: number
+}[] {
+  const result = []
+  for (const ins of mockDb.insurances) {
+    const targets = [
+      ['renewal', ins.renewal_date],
+      ['maturity', ins.maturity_date],
+    ] as const
+    for (const [notifyType, date] of targets) {
+      if (!date) continue
+      const daysLeft = daysUntil(date)
+      if (daysLeft >= 0 && daysLeft <= 30) {
+        result.push({
+          insurance_id: ins.id,
+          product_name: ins.product_name,
+          notify_type: notifyType,
+          target_date: date,
+          days_left: daysLeft,
+        })
+      }
+    }
+  }
+  return result.sort((a, b) => a.days_left - b.days_left)
+}
