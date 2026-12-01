@@ -1,13 +1,14 @@
 <script setup lang="ts">
 // 一覧の上に重ねて出す枠（SC-03 収支の入力・編集、固定費の追加・編集など）
 // スマホでは画面いっぱいに、PC では中央に出す
+// 入力の途中で消えてしまわないよう、閉じるのは ✕ ボタンだけにする（枠の外を押しても閉じない）
 defineProps<{ title: string }>()
 const emit = defineEmits<{ close: [] }>()
 </script>
 
 <template>
   <Teleport to="body">
-    <div class="backdrop" @click.self="emit('close')" @keydown.esc="emit('close')">
+    <div class="backdrop">
       <div class="dialog" role="dialog" aria-modal="true" :aria-label="title">
         <header class="dialog-header">
           <h2 class="dialog-title">{{ title }}</h2>

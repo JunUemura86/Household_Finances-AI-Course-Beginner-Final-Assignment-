@@ -67,6 +67,10 @@ function save(): void {
     <MonthSwitcher />
   </div>
 
+  <p class="card budget-help">
+    予算は、<strong>毎月同じ金額</strong>が自動で使われます（一度決めれば、月ごとに入れ直す必要はありません）。特定の月だけ変えたいときは、「予算を編集」で<strong>「この月だけ」</strong>に金額を入れます。
+  </p>
+
   <template v-if="!editing">
     <ul v-if="statuses.length" class="list budgets">
       <li v-for="s in statuses" :key="s.category_id" class="budget">
@@ -109,7 +113,9 @@ function save(): void {
   <form v-else class="card" novalidate @submit.prevent="save" @keydown.enter="preventImeEnter">
     <h2 class="edit-title">予算を編集（{{ formatMonth(filters.month) }}）</h2>
     <p class="sub-text">
-      「この月だけ」に入れると、その月は「毎月」の金額より優先されます。空にすると、その予算はなくなります。
+      ふだんは「毎月」の列だけ入れれば十分です。「この月だけ」に入れると、{{
+        formatMonth(filters.month)
+      }}だけはその金額が「毎月」の金額の代わりに使われます。空にすると、その予算はなくなります。
     </p>
     <table class="edit-table">
       <thead>
@@ -190,6 +196,13 @@ function save(): void {
   display: flex;
   justify-content: flex-end;
   margin-top: 16px;
+}
+
+.budget-help {
+  margin: 0 0 16px;
+  background: var(--color-primary-light);
+  border-color: var(--color-primary-light);
+  font-size: 14px;
 }
 
 .edit-title {
