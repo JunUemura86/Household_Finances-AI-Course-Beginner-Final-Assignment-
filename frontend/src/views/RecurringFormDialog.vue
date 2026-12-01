@@ -9,6 +9,8 @@ import { expenseCategories } from '@/mock/api'
 import type { Recurring } from '@/types/models'
 import { monthOf, today } from '@/utils/date'
 import { preventImeEnter } from '@/utils/ime'
+import { parseInteger } from '@/utils/number'
+import { vHalfWidthNumber } from '@/components/halfWidthNumber'
 
 const props = defineProps<{ recurring: Recurring | null }>()
 const emit = defineEmits<{ close: [] }>()
@@ -29,8 +31,9 @@ const form = reactive({
 })
 const errors = ref<Record<string, string>>({})
 
-const isInt = (text: string) => /^\d+$/.test(text.replaceAll(',', '').trim())
-const toInt = (text: string) => Number(text.replaceAll(',', '').trim())
+// 全角の数字でも読める
+const isInt = (text: string) => (parseInteger(text) ?? -1) >= 0
+const toInt = (text: string) => parseInteger(text) ?? 0
 
 function validate(): boolean {
   const e: Record<string, string> = {}
@@ -95,7 +98,13 @@ async function remove(): Promise<void> {
 
       <div class="field">
         <label for="rc-amount">金額（円）</label>
-        <input id="rc-amount" v-model="form.amountText" type="text" inputmode="numeric" />
+        <input
+          id="rc-amount"
+          v-model="form.amountText"
+          v-half-width-number
+          type="text"
+          inputmode="numeric"
+        />
         <span v-if="errors.amount" class="field-error">{{ errors.amount }}</span>
       </div>
 
@@ -130,6 +139,7 @@ async function remove(): Promise<void> {
           <template v-if="form.cycle === 'n'">
             <input
               v-model="form.cycleMonthsText"
+              v-half-width-number
               type="text"
               inputmode="numeric"
               class="short"
@@ -147,6 +157,7 @@ async function remove(): Promise<void> {
           <input
             id="rc-day"
             v-model="form.payDayText"
+            v-half-width-number
             type="text"
             inputmode="numeric"
             class="short"

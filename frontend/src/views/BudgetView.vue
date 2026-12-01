@@ -9,6 +9,8 @@ import { mockDb } from '@/mock/data'
 import { budgetStatusOf, expenseCategories } from '@/mock/api'
 import { formatMonth, formatYen } from '@/utils/format'
 import { preventImeEnter } from '@/utils/ime'
+import { parseInteger, toHalfWidthNumber } from '@/utils/number'
+import { vHalfWidthNumber } from '@/components/halfWidthNumber'
 
 const statuses = computed(() => budgetStatusOf(filters.month))
 
@@ -30,10 +32,11 @@ function startEdit(): void {
   editing.value = true
 }
 
+/** 空なら null、0 以上の整数ならその数、それ以外は 'error'（全角の数字でも読める） */
 const toAmount = (text: string): number | null | 'error' => {
-  const cleaned = text.replaceAll(',', '').trim()
-  if (cleaned === '') return null
-  return /^\d+$/.test(cleaned) ? Number(cleaned) : 'error'
+  if (toHalfWidthNumber(text) === '') return null
+  const n = parseInteger(text)
+  return n !== null && n >= 0 ? n : 'error'
 }
 
 function save(): void {
@@ -122,6 +125,7 @@ function save(): void {
           <td>
             <input
               v-model="form[c.id].monthly"
+              v-half-width-number
               type="text"
               inputmode="numeric"
               :aria-label="`${c.name}の毎月の予算`"
@@ -130,6 +134,7 @@ function save(): void {
           <td>
             <input
               v-model="form[c.id].monthOnly"
+              v-half-width-number
               type="text"
               inputmode="numeric"
               :aria-label="`${c.name}のこの月だけの予算`"

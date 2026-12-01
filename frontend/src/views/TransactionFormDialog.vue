@@ -10,6 +10,8 @@ import type { Transaction } from '@/types/models'
 import { today } from '@/utils/date'
 import { formatYen } from '@/utils/format'
 import { preventImeEnter } from '@/utils/ime'
+import { parseInteger } from '@/utils/number'
+import { vHalfWidthNumber } from '@/components/halfWidthNumber'
 
 const props = defineProps<{ transaction: Transaction | null }>()
 const emit = defineEmits<{ close: [] }>()
@@ -50,12 +52,8 @@ watch(
   },
 )
 
-/** カンマを取り除いて整数にする。数でなければ null */
-function toInt(text: string): number | null {
-  const cleaned = text.replaceAll(',', '').replaceAll('，', '').trim()
-  if (cleaned === '' || !/^-?\d+$/.test(cleaned)) return null
-  return Number(cleaned)
-}
+/** 整数にする。全角の数字やカンマでも読める。数でなければ null */
+const toInt = parseInteger
 
 const amount = computed(() => toInt(form.amountText))
 const restFixed = computed(() => form.items.slice(1).some((i) => i.amountText.trim() !== ''))
@@ -171,6 +169,7 @@ async function remove(): Promise<void> {
         <input
           id="tx-amount"
           v-model="form.amountText"
+          v-half-width-number
           type="text"
           inputmode="numeric"
           placeholder="例：5000"
@@ -215,6 +214,7 @@ async function remove(): Promise<void> {
           <template v-else>
             <input
               v-model="item.amountText"
+              v-half-width-number
               type="text"
               inputmode="numeric"
               class="item-amount"
