@@ -6,6 +6,8 @@ class Account < ApplicationRecord
   has_many :balances
   has_many :transactions
   has_many :recurrings
+  has_many :loans
+  has_many :insurances, foreign_key: :payment_account_id
 
   validates :bank_name, presence: true, length: { maximum: 255 }
   validates :label, presence: true, length: { maximum: 255 }

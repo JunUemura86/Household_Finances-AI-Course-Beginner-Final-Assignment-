@@ -31,11 +31,23 @@ ja:
         # このアプリだけで使うメッセージ
         must_be_expense: "は支出の費目を選んでください"
         before_start_month: "は開始月以降にしてください"
+        before_base_month: "は計算の起点の月以降にしてください"
+        not_applicable: "は変動金利・元利均等のときだけ使えます"
+        not_pdf: "はPDFを選んでください"
+        too_large: "は%{count}MBまでにしてください"
       models:
         transaction:
           attributes:
             base:
               account_xor_card: "口座かカードのどちらか一方を選んでください"
+        insurance:
+          attributes:
+            base:
+              payment_account_xor_card: "支払い口座か支払いカードのどちらか一方を選んでください（一括払い済みなら空でよい）"
+        notification_log:
+          attributes:
+            base:
+              already_notified: "このお知らせはすでに送っています"
 
     # テーブルの日本語の名前（要件定義書 ③-5）
     models:
@@ -50,6 +62,16 @@ ja:
       budget: "予算"
       recurring: "固定費"
       transaction_item: "収支の費目"
+      insurance_type: "保険の種類"
+      insurance: "保険"
+      insurance_coverage: "保障内容"
+      insurance_pdf: "保険の書類"
+      notification_log: "通知の送信履歴"
+      loan: "ローン"
+      loan_rate: "金利の変更履歴"
+      loan_override: "返済額の上書き"
+      loan_prepayment: "繰上返済"
+      login_lock: "ログインのロック"
 
     # 項目の日本語の名前（要件定義書 ③-5）
     attributes:
@@ -113,6 +135,10 @@ ja:
         end_month: "終了月"
         recorded_through: "どの日まで記録したか"
         is_active: "使用中か"
+        insurance: "保険"
+        insurance_id: "保険"
+        loan: "ローン"
+        loan_id: "ローン"
       transaction_item:
         parent_transaction: "収支"
         category: "費目"
@@ -120,3 +146,81 @@ ja:
         category_id: "費目"
         amount: "金額"
         sort_order: "順番"
+      insurance_type:
+        name: "種類名"
+        is_active: "使用中か"
+        sort_order: "並び順"
+      insurance:
+        insurance_type: "種類"
+        company: "保険会社"
+        product_name: "商品名"
+        contractor_member: "契約者"
+        insured_name: "被保険者"
+        beneficiary_name: "受取人"
+        purpose: "加入目的"
+        coverage_period: "保障期間"
+        start_date: "契約日"
+        renewal_date: "次の更新日"
+        maturity_date: "満期日"
+        premium: "保険料"
+        premium_cycle_months: "払い込みの周期"
+        payment_account: "支払い口座"
+        pay_day: "引き落とし日"
+        payment_card: "支払いカード"
+        memo: "メモ"
+        is_active: "加入中か"
+      insurance_coverage:
+        insurance: "保険"
+        name: "保障の名前"
+        amount: "金額"
+        unit: "金額の単位"
+        note: "補足"
+        sort_order: "並び順"
+      insurance_pdf:
+        insurance: "保険"
+        file: "ファイル"
+      notification_log:
+        insurance: "保険"
+        notify_type: "お知らせの種類"
+        target_date: "対象の日付"
+        days_before: "何日前のお知らせか"
+        sent_at: "送った日時"
+        result: "結果"
+      loan:
+        member: "名義人"
+        account: "返済口座"
+        label: "呼び名"
+        loan_type: "ローンの種類"
+        lender: "金融機関"
+        original_principal: "借入額"
+        final_month: "最終返済月"
+        base_month: "計算の起点の月"
+        base_balance: "起点の残高（毎月分）"
+        base_bonus_balance: "起点の残高（ボーナス分）"
+        repayment_method: "返済方法"
+        rate_type: "金利のタイプ"
+        five_year_rule: "5年ルール・125%ルール"
+        next_review_month: "次に返済額を見直す月"
+        pay_day: "返済日"
+        bonus_month_1: "ボーナス返済月（1回目）"
+        bonus_month_2: "ボーナス返済月（2回目）"
+        is_active: "返済中か"
+      loan_rate:
+        loan: "ローン"
+        start_month: "適用開始月"
+        rate: "金利"
+      loan_override:
+        loan: "ローン"
+        start_month: "適用開始月"
+        monthly_amount: "毎月の返済額"
+        bonus_amount: "ボーナス月の加算額"
+      loan_prepayment:
+        loan: "ローン"
+        paid_month: "繰上返済した月"
+        amount: "金額"
+        prepay_type: "型"
+        target: "対象"
+        memo: "メモ"
+      login_lock:
+        failed_count: "続けて間違えた回数"
+        locked_until: "ロックが解ける日時"

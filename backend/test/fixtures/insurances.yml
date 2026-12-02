@@ -1,0 +1,29 @@
+# テスト用の作り物のデータ（D-8 1-5）。保険会社・商品・金額は架空のもの
+medical:
+  insurance_type: medical
+  company: 〇〇生命
+  product_name: 〇〇医療保険
+  contractor_member: husband
+  insured_name: 夫
+  purpose: 入院・手術の費用にそなえる
+  coverage_period: 終身
+  start_date: 2020-04-01
+  premium: 3000
+  premium_cycle_months: 1
+  payment_account: husband_salary
+  pay_day: 26
+  is_active: true
+
+car:
+  insurance_type: car
+  company: △△損保
+  product_name: △△自動車保険
+  contractor_member: wife
+  insured_name: 妻
+  purpose: 事故の賠償にそなえる
+  start_date: 2026-04-01
+  renewal_date: 2027-04-01
+  premium: 40000
+  premium_cycle_months: 12
+  payment_card: husband_rakuten
+  is_active: true

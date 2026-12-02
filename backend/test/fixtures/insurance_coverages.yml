@@ -1,0 +1,8 @@
+# テスト用の作り物のデータ（D-8 1-5）
+medical_hospital:
+  insurance: medical
+  name: 入院給付金
+  amount: 5000
+  unit: 1日あたり
+  note: 60日まで
+  sort_order: 1

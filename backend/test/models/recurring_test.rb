@@ -48,3 +48,30 @@ class RecurringTest < ActiveSupport::TestCase
     assert_includes recurring.errors.full_messages, "費目は支出の費目を選んでください"
   end
 end
+
+# 保険・ローンとのつながり（D-5 3-2）
+class RecurringLinkTest < ActiveSupport::TestCase
+  test "テスト用のデータは正しい" do
+    assert recurrings(:medical_insurance).valid?
+    assert recurrings(:husband_housing_loan).valid?
+  end
+
+  test "ローンから作られた固定費は、金額が空でよい" do
+    assert_nil recurrings(:husband_housing_loan).amount
+  end
+
+  test "ローンから作られたもの以外は、金額が必須" do
+    recurring = recurrings(:electricity)
+    recurring.amount = nil
+
+    assert_not recurring.valid?
+    assert_includes recurring.errors.full_messages, "金額を入力してください"
+  end
+
+  test "1つのローンに固定費は1つだけ" do
+    recurring = recurrings(:husband_housing_loan).dup
+
+    assert_not recurring.valid?
+    assert_includes recurring.errors.full_messages, "ローンはすでに登録されています"
+  end
+end

@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_03_000011) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_03_000023) do
   create_table "accounts", charset: "utf8mb4", collation: "utf8mb4_0900_ai_ci", force: :cascade do |t|
     t.bigint "member_id", null: false
     t.string "bank_name", null: false
@@ -20,6 +20,34 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_03_000011) do
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.index ["member_id"], name: "index_accounts_on_member_id"
+  end
+
+  create_table "active_storage_attachments", charset: "utf8mb4", collation: "utf8mb4_0900_ai_ci", force: :cascade do |t|
+    t.string "name", null: false
+    t.string "record_type", null: false
+    t.bigint "record_id", null: false
+    t.bigint "blob_id", null: false
+    t.datetime "created_at", null: false
+    t.index ["blob_id"], name: "index_active_storage_attachments_on_blob_id"
+    t.index ["record_type", "record_id", "name", "blob_id"], name: "index_active_storage_attachments_uniqueness", unique: true
+  end
+
+  create_table "active_storage_blobs", charset: "utf8mb4", collation: "utf8mb4_0900_ai_ci", force: :cascade do |t|
+    t.string "key", null: false
+    t.string "filename", null: false
+    t.string "content_type"
+    t.text "metadata"
+    t.string "service_name", null: false
+    t.bigint "byte_size", null: false
+    t.string "checksum"
+    t.datetime "created_at", null: false
+    t.index ["key"], name: "index_active_storage_blobs_on_key", unique: true
+  end
+
+  create_table "active_storage_variant_records", charset: "utf8mb4", collation: "utf8mb4_0900_ai_ci", force: :cascade do |t|
+    t.bigint "blob_id", null: false
+    t.string "variation_digest", null: false
+    t.index ["blob_id", "variation_digest"], name: "index_active_storage_variant_records_uniqueness", unique: true
   end
 
   create_table "balances", charset: "utf8mb4", collation: "utf8mb4_0900_ai_ci", force: :cascade do |t|
@@ -82,11 +110,140 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_03_000011) do
     t.index ["card_id"], name: "index_csv_imports_on_card_id"
   end
 
+  create_table "insurance_coverages", charset: "utf8mb4", collation: "utf8mb4_0900_ai_ci", force: :cascade do |t|
+    t.bigint "insurance_id", null: false
+    t.string "name", null: false
+    t.integer "amount"
+    t.string "unit"
+    t.string "note"
+    t.integer "sort_order", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["insurance_id"], name: "index_insurance_coverages_on_insurance_id"
+  end
+
+  create_table "insurance_pdfs", charset: "utf8mb4", collation: "utf8mb4_0900_ai_ci", force: :cascade do |t|
+    t.bigint "insurance_id", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["insurance_id"], name: "index_insurance_pdfs_on_insurance_id"
+  end
+
+  create_table "insurance_types", charset: "utf8mb4", collation: "utf8mb4_0900_ai_ci", force: :cascade do |t|
+    t.string "name", null: false
+    t.boolean "is_active", default: true, null: false
+    t.integer "sort_order", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+  end
+
+  create_table "insurances", charset: "utf8mb4", collation: "utf8mb4_0900_ai_ci", force: :cascade do |t|
+    t.bigint "insurance_type_id", null: false
+    t.string "company", null: false
+    t.string "product_name", null: false
+    t.bigint "contractor_member_id", null: false
+    t.string "insured_name", null: false
+    t.string "beneficiary_name"
+    t.text "purpose", null: false
+    t.string "coverage_period"
+    t.date "start_date", null: false
+    t.date "renewal_date"
+    t.date "maturity_date"
+    t.integer "premium", null: false
+    t.integer "premium_cycle_months", null: false
+    t.bigint "payment_account_id"
+    t.integer "pay_day"
+    t.bigint "payment_card_id"
+    t.text "memo"
+    t.boolean "is_active", default: true, null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["contractor_member_id"], name: "index_insurances_on_contractor_member_id"
+    t.index ["insurance_type_id"], name: "index_insurances_on_insurance_type_id"
+    t.index ["payment_account_id"], name: "index_insurances_on_payment_account_id"
+    t.index ["payment_card_id"], name: "index_insurances_on_payment_card_id"
+  end
+
+  create_table "loan_overrides", charset: "utf8mb4", collation: "utf8mb4_0900_ai_ci", force: :cascade do |t|
+    t.bigint "loan_id", null: false
+    t.date "start_month", null: false
+    t.integer "monthly_amount", null: false
+    t.integer "bonus_amount"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["loan_id", "start_month"], name: "index_loan_overrides_on_loan_id_and_start_month", unique: true
+  end
+
+  create_table "loan_prepayments", charset: "utf8mb4", collation: "utf8mb4_0900_ai_ci", force: :cascade do |t|
+    t.bigint "loan_id", null: false
+    t.date "paid_month", null: false
+    t.integer "amount", null: false
+    t.string "prepay_type", limit: 20, null: false
+    t.string "target", limit: 20, null: false
+    t.text "memo"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["loan_id"], name: "index_loan_prepayments_on_loan_id"
+  end
+
+  create_table "loan_rates", charset: "utf8mb4", collation: "utf8mb4_0900_ai_ci", force: :cascade do |t|
+    t.bigint "loan_id", null: false
+    t.date "start_month", null: false
+    t.decimal "rate", precision: 6, scale: 3, null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["loan_id", "start_month"], name: "index_loan_rates_on_loan_id_and_start_month", unique: true
+  end
+
+  create_table "loans", charset: "utf8mb4", collation: "utf8mb4_0900_ai_ci", force: :cascade do |t|
+    t.bigint "member_id", null: false
+    t.bigint "account_id", null: false
+    t.string "label", null: false
+    t.string "loan_type", limit: 20, null: false
+    t.string "lender", null: false
+    t.integer "original_principal", null: false
+    t.date "final_month", null: false
+    t.date "base_month", null: false
+    t.integer "base_balance", null: false
+    t.integer "base_bonus_balance", default: 0, null: false
+    t.string "repayment_method", limit: 20, null: false
+    t.string "rate_type", limit: 20, null: false
+    t.boolean "five_year_rule", default: false, null: false
+    t.date "next_review_month"
+    t.integer "pay_day", null: false
+    t.integer "bonus_month_1"
+    t.integer "bonus_month_2"
+    t.boolean "is_active", default: true, null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["account_id"], name: "index_loans_on_account_id"
+    t.index ["member_id"], name: "index_loans_on_member_id"
+  end
+
+  create_table "login_locks", charset: "utf8mb4", collation: "utf8mb4_0900_ai_ci", force: :cascade do |t|
+    t.integer "failed_count", default: 0, null: false
+    t.datetime "locked_until"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+  end
+
   create_table "members", charset: "utf8mb4", collation: "utf8mb4_0900_ai_ci", force: :cascade do |t|
     t.string "name", null: false
     t.integer "sort_order", null: false
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+  end
+
+  create_table "notification_logs", charset: "utf8mb4", collation: "utf8mb4_0900_ai_ci", force: :cascade do |t|
+    t.bigint "insurance_id", null: false
+    t.string "notify_type", limit: 20, null: false
+    t.date "target_date", null: false
+    t.integer "days_before", null: false
+    t.datetime "sent_at", null: false
+    t.string "result", limit: 20, null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["insurance_id"], name: "index_notification_logs_on_insurance_id"
   end
 
   create_table "recurrings", charset: "utf8mb4", collation: "utf8mb4_0900_ai_ci", force: :cascade do |t|
@@ -102,8 +259,12 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_03_000011) do
     t.boolean "is_active", default: true, null: false
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.bigint "insurance_id"
+    t.bigint "loan_id"
     t.index ["account_id"], name: "index_recurrings_on_account_id"
     t.index ["category_id"], name: "index_recurrings_on_category_id"
+    t.index ["insurance_id"], name: "index_recurrings_on_insurance_id", unique: true
+    t.index ["loan_id"], name: "index_recurrings_on_loan_id", unique: true
   end
 
   create_table "transaction_items", charset: "utf8mb4", collation: "utf8mb4_0900_ai_ci", force: :cascade do |t|
@@ -138,14 +299,30 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_03_000011) do
   end
 
   add_foreign_key "accounts", "members"
+  add_foreign_key "active_storage_attachments", "active_storage_blobs", column: "blob_id"
+  add_foreign_key "active_storage_variant_records", "active_storage_blobs", column: "blob_id"
   add_foreign_key "balances", "accounts"
   add_foreign_key "budgets", "categories"
   add_foreign_key "cards", "accounts", column: "debit_account_id"
   add_foreign_key "cards", "members"
   add_foreign_key "category_rules", "categories"
   add_foreign_key "csv_imports", "cards"
+  add_foreign_key "insurance_coverages", "insurances"
+  add_foreign_key "insurance_pdfs", "insurances"
+  add_foreign_key "insurances", "accounts", column: "payment_account_id"
+  add_foreign_key "insurances", "cards", column: "payment_card_id"
+  add_foreign_key "insurances", "insurance_types"
+  add_foreign_key "insurances", "members", column: "contractor_member_id"
+  add_foreign_key "loan_overrides", "loans"
+  add_foreign_key "loan_prepayments", "loans"
+  add_foreign_key "loan_rates", "loans"
+  add_foreign_key "loans", "accounts"
+  add_foreign_key "loans", "members"
+  add_foreign_key "notification_logs", "insurances"
   add_foreign_key "recurrings", "accounts"
   add_foreign_key "recurrings", "categories"
+  add_foreign_key "recurrings", "insurances"
+  add_foreign_key "recurrings", "loans"
   add_foreign_key "transaction_items", "categories"
   add_foreign_key "transaction_items", "transactions"
   add_foreign_key "transactions", "accounts"
