@@ -40,5 +40,11 @@ module HouseholdFinances
     # Middleware like session, flash, cookies can be added back manually.
     # Skip views, helpers and assets when generating a new resource.
     config.api_only = true
+
+    # 日時はデータベースには世界の標準時（UTC）で入れ、アプリの中では日本時間で扱う（D-5 1-4、NF-10）
+    config.time_zone = "Tokyo"
+
+    # エラーメッセージなどは日本語にする（NF-12）。文言は config/locales/ja.yml に書く
+    config.i18n.default_locale = :ja
   end
 end

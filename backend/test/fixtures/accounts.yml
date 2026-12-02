@@ -1,0 +1,14 @@
+# テスト用の作り物のデータ（D-8 1-5）。銀行名は架空のもの
+husband_salary:
+  member: husband
+  bank_name: 〇〇銀行
+  label: 給与口座
+  is_active: true
+  sort_order: 1
+
+wife_living:
+  member: wife
+  bank_name: △△銀行
+  label: 生活費口座
+  is_active: true
+  sort_order: 2
