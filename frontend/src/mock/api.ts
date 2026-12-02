@@ -1,7 +1,8 @@
 // 画面モック用の計算（本番ではサーバーが計算して API で返す部分：D-4、D-6）
-import { mockDb } from './data'
-import type { Category, ComputedItem, Transaction } from '@/types/models'
+import { mockDb, nextId } from './data'
+import type { Category, ComputedItem, Insurance, Transaction } from '@/types/models'
 import { addMonths, daysUntil, monthOf } from '@/utils/date'
+import { formatYen } from '@/utils/format'
 
 // ---- 名前を引く ----
 
@@ -210,7 +211,7 @@ export function upcomingInsurances(): {
   days_left: number
 }[] {
   const result = []
-  for (const ins of mockDb.insurances) {
+  for (const ins of mockDb.insurances.filter((x) => x.is_active)) {
     const targets = [
       ['renewal', ins.renewal_date],
       ['maturity', ins.maturity_date],
@@ -230,4 +231,90 @@ export function upcomingInsurances(): {
     }
   }
   return result.sort((a, b) => a.days_left - b.days_left)
+}
+
+// ---- 資産（SC-08：API-18・API-19） ----
+
+/** 月末残高を入力した月のうち、新しいほうから12か月分の合計（F-17） */
+export function assetTrendOf(memberId: number | null): { month: string; total: number }[] {
+  const accountIds = mockDb.accounts
+    .filter((a) => memberId === null || a.member_id === memberId)
+    .map((a) => a.id)
+  const rows = mockDb.balances.filter((b) => accountIds.includes(b.account_id))
+  const months = [...new Set(rows.map((b) => b.balance_month))].sort().slice(-12)
+  return months.map((month) => ({
+    month,
+    total: rows.filter((b) => b.balance_month === month).reduce((s, b) => s + b.amount, 0),
+  }))
+}
+
+/** その口座・その月の月末残高（入力していなければ null） */
+export function balanceOf(accountId: number, month: string): number | null {
+  return (
+    mockDb.balances.find((b) => b.account_id === accountId && b.balance_month === month)?.amount ??
+    null
+  )
+}
+
+// ---- 保険（SC-09・SC-10：API-43〜API-47） ----
+
+export function insuranceTypeName(id: number): string {
+  return mockDb.insuranceTypes.find((t) => t.id === id)?.name ?? '（不明）'
+}
+
+/** 保険料を「月あたり」に直す（F-21）。一括払い済みは 0 */
+export function monthlyPremium(ins: Pick<Insurance, 'premium' | 'premium_cycle_months'>): number {
+  if (ins.premium_cycle_months <= 0) return 0
+  return Math.round(ins.premium / ins.premium_cycle_months)
+}
+
+/** 「月5,000円」「年48,000円」「一括払い済み」のように表す */
+export function premiumText(ins: Pick<Insurance, 'premium' | 'premium_cycle_months'>): string {
+  if (ins.premium_cycle_months === 0) return `一括払い済み（${formatYen(ins.premium)}）`
+  if (ins.premium_cycle_months === 1) return `月${formatYen(ins.premium)}`
+  if (ins.premium_cycle_months === 12) return `年${formatYen(ins.premium)}`
+  return `${ins.premium_cycle_months}か月ごとに${formatYen(ins.premium)}`
+}
+
+/** 保険の支払いの呼び名 */
+export function insurancePaymentLabel(ins: Insurance): string {
+  if (ins.premium_cycle_months === 0) return '（一括払い済み）'
+  if (ins.payment_card_id)
+    return mockDb.cards.find((c) => c.id === ins.payment_card_id)?.label ?? ''
+  if (ins.payment_account_id) {
+    const day = ins.pay_day ? `（毎回${ins.pay_day}日）` : ''
+    return `${accountLabel(ins.payment_account_id)}${day}`
+  }
+  return ''
+}
+
+/**
+ * 口座から払う加入中の保険は、固定費にも自動で登録する（F-07、D-4 3-10）
+ * カード払い・一括払い済み・解約した保険は、固定費を消す
+ */
+export function syncInsuranceRecurring(ins: Insurance): void {
+  const index = mockDb.recurrings.findIndex((r) => r.insurance_id === ins.id)
+  const needed =
+    ins.is_active &&
+    ins.premium_cycle_months > 0 &&
+    ins.payment_account_id !== null &&
+    ins.pay_day !== null
+  if (!needed) {
+    if (index >= 0) mockDb.recurrings.splice(index, 1)
+    return
+  }
+  const data = {
+    name: ins.product_name,
+    amount: ins.premium,
+    category_id: mockDb.categories.find((c) => c.name === '保険料')?.id ?? 0,
+    account_id: ins.payment_account_id as number,
+    cycle_months: ins.premium_cycle_months,
+    pay_day: ins.pay_day as number,
+    start_month: monthOf(ins.start_date),
+    end_month: null,
+    insurance_id: ins.id,
+    loan_id: null,
+  }
+  if (index >= 0) Object.assign(mockDb.recurrings[index], data)
+  else mockDb.recurrings.push({ id: nextId(mockDb.recurrings), ...data })
 }

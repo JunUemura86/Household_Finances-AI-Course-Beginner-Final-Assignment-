@@ -94,12 +94,46 @@ export interface Balance {
   amount: number
 }
 
-/** 保険（T-13）。モックの3回目で項目を足す */
+/** 保障内容（T-14） */
+export interface InsuranceCoverage {
+  name: string
+  amount: number | null
+  unit: string
+  note: string
+}
+
+/** 保険の書類（T-15）。ファイルそのものは Active Storage が持つ */
+export interface InsurancePdf {
+  id: number
+  file_name: string
+  file_size: number
+}
+
+/** 保険（T-13） */
 export interface Insurance {
   id: number
+  insurance_type_id: number
+  company: string
   product_name: string
+  contractor_member_id: number
+  insured_name: string
+  beneficiary_name: string
+  purpose: string
+  coverage_period: string
+  start_date: string
   renewal_date: string | null
   maturity_date: string | null
+  premium: number
+  /** 毎月＝1、毎年＝12、一括払い済み＝0 */
+  premium_cycle_months: number
+  /** 口座から払うときの引き落とし日（固定費に使う）。テーブル定義に足す予定の項目 */
+  pay_day: number | null
+  payment_account_id: number | null
+  payment_card_id: number | null
+  memo: string
+  is_active: boolean
+  coverages: InsuranceCoverage[]
+  pdfs: InsurancePdf[]
 }
 
 /** ローン（T-17）。モックの4回目で項目を足す */

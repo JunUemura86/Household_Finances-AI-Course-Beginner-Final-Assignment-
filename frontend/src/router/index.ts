@@ -6,6 +6,9 @@ import CsvImportView from '@/views/CsvImportView.vue'
 import ReportView from '@/views/ReportView.vue'
 import BudgetView from '@/views/BudgetView.vue'
 import RecurringListView from '@/views/RecurringListView.vue'
+import AssetView from '@/views/AssetView.vue'
+import InsuranceListView from '@/views/InsuranceListView.vue'
+import InsuranceDetailView from '@/views/InsuranceDetailView.vue'
 import ComingSoonView from '@/views/ComingSoonView.vue'
 
 declare module 'vue-router' {
@@ -27,10 +30,10 @@ export const router = createRouter({
     { path: '/reports', component: ReportView, meta: { title: 'レポート' } },
     { path: '/budgets', component: BudgetView, meta: { title: '予算' } },
     { path: '/recurrings', component: RecurringListView, meta: { title: '固定費' } },
-    { path: '/assets', component: ComingSoonView, meta: { title: '資産', round: 3 } },
-    { path: '/insurances', component: ComingSoonView, meta: { title: '保険', round: 3 } },
-    { path: '/insurances/new', component: ComingSoonView, meta: { title: '保険の登録', round: 3 } },
-    { path: '/insurances/:id', component: ComingSoonView, meta: { title: '保険の詳細', round: 3 } },
+    { path: '/assets', component: AssetView, meta: { title: '資産' } },
+    { path: '/insurances', component: InsuranceListView, meta: { title: '保険' } },
+    { path: '/insurances/new', component: InsuranceDetailView, meta: { title: '保険の登録' } },
+    { path: '/insurances/:id', component: InsuranceDetailView, meta: { title: '保険の詳細' } },
     { path: '/loans', component: ComingSoonView, meta: { title: 'ローン', round: 4 } },
     {
       path: '/loans/simulation',

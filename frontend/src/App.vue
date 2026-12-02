@@ -94,7 +94,8 @@ function logout(): void {
 
     <main class="content">
       <h1 class="page-title">{{ title }}</h1>
-      <RouterView />
+      <!-- 住所が変わったら画面を作り直す（同じ画面を「登録」と「詳細」で使い回すため） -->
+      <RouterView :key="route.path" />
     </main>
   </div>
 
