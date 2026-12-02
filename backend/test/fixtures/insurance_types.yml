@@ -1,0 +1,10 @@
+# テスト用の作り物のデータ（D-8 1-5）
+medical:
+  name: 医療保険
+  is_active: true
+  sort_order: 2
+
+car:
+  name: 自動車保険
+  is_active: true
+  sort_order: 8

@@ -1,0 +1,18 @@
+# テスト用の作り物のデータ（D-8 1-5）。銀行・金額は架空のもの
+husband_housing:
+  member: husband
+  account: husband_salary
+  label: 住宅ローン（夫）
+  loan_type: housing
+  lender: 〇〇銀行
+  original_principal: 30000000
+  final_month: 2056-03-01
+  base_month: 2026-10-01
+  base_balance: 27000000
+  base_bonus_balance: 0
+  repayment_method: equal_payment
+  rate_type: variable
+  five_year_rule: true
+  next_review_month: 2031-04-01
+  pay_day: 27
+  is_active: true

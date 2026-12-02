@@ -1,0 +1,7 @@
+# テスト用の作り物のデータ（D-8 1-5）
+october:
+  card: husband_rakuten
+  file_name: enavi202610.csv
+  imported_at: 2026-11-05 20:00:00
+  row_count: 1
+  skipped_count: 0

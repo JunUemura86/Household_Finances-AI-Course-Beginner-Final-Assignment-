@@ -1,0 +1,5 @@
+# テスト用の作り物のデータ（D-8 1-5）
+husband_housing_start:
+  loan: husband_housing
+  start_month: 2026-10-01
+  rate: 0.475

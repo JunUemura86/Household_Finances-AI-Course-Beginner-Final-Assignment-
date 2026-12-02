@@ -133,6 +133,13 @@ frontend/
 | TypeScript | 型の名前 | パスカルケース | `Transaction` |
 
 - 例外：API でやり取りするデータの項目名（`base_balance` など）は、TypeScript の中でもスネークケースのまま使う。D-4 1-2 で「画面側で名前を付け替えない」と決めたため
+- 例外：Rails がすでに使っている名前と重なるものは、テーブル・項目・コードの名前は設計書のままにし、Rails のプログラムの中の呼び名だけを変える
+
+| 重なった名前 | プログラムの中の呼び名 | 場所 |
+|---|---|---|
+| `transaction`（収支の費目から収支をたどる名前） | `parent_transaction` | T-11 |
+| 記録のしかたのコード `recurring`（固定費へのつながりと重なる） | `source_recurring?` など、頭に `source_` を付ける | T-07 |
+| 繰上返済の型のコード `reduce` | `prepay_type_reduce?` など、頭に `prepay_type_` を付ける | T-20 |
 
 ### 2-3. services/ の部品の名前
 
@@ -273,3 +280,4 @@ frontend/
 | 2026-12-01 | 1-1 に infra/ と docker-compose.aws.yml、1-5 に Terraform の state などのファイル、3-2 に MAIL_ENABLED を追加 | D-9 で、AWS の作り方とメールの扱いが決まったため |
 | 2026-12-01 | TypeScript を 6.0 系に決めた（3-1）。1-3 に utils/・mock/ を追加し、1-4 に開発用サーバーの入口（8081 番）を追記 | 画面モックを作り始めたときに確かめた結果。typescript-eslint が TypeScript 7 に対応していなかったため。8080 がほかのアプリと重なったため |
 | 2026-12-02 | 1-2 に frontend_controller.rb・Dockerfile・.gitignore・.ruby-version を追加。1-4 に画面の入り口を返さない住所を追記。1-5 に log/・tmp/・master.key と、.gitignore の分け方を追記 | 本番のアプリの段階1（Issue #9）で Rails の土台を作り、実際の形が決まったため |
+| 2026-12-03 | 2-2 に、Rails がすでに使っている名前と重なるときの呼び名の決まりを追加 | 本番のアプリの段階2（Issue #11）で、transaction・recurring・reduce が Rails の名前と重なったため |

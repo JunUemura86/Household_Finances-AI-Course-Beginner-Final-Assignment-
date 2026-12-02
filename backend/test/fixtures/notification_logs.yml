@@ -1,0 +1,8 @@
+# テスト用の作り物のデータ（D-8 1-5）
+car_renewal_30:
+  insurance: car
+  notify_type: renewal
+  target_date: 2027-04-01
+  days_before: 30
+  sent_at: 2027-03-02 09:00:00
+  result: success

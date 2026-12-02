@@ -1,0 +1,36 @@
+# テスト用の作り物のデータ（D-8 1-5）
+food:
+  name: 食費
+  kind: expense
+  is_active: true
+  sort_order: 1
+
+daily:
+  name: 日用品
+  kind: expense
+  is_active: true
+  sort_order: 2
+
+utility:
+  name: 水道・光熱費
+  kind: expense
+  is_active: true
+  sort_order: 3
+
+salary:
+  name: 給与
+  kind: income
+  is_active: true
+  sort_order: 21
+
+insurance_premium:
+  name: 保険料
+  kind: expense
+  is_active: true
+  sort_order: 8
+
+housing_loan:
+  name: 住宅ローン返済
+  kind: expense
+  is_active: true
+  sort_order: 5

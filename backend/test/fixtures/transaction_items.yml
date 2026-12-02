@@ -1,0 +1,22 @@
+# テスト用の作り物のデータ（D-8 1-5）
+# スーパーで食費と日用品を買った例：日用品に 1,000円、食費は残り（要件定義書 T-11）
+supermarket_food:
+  parent_transaction: supermarket
+  category: food
+  sort_order: 1
+
+supermarket_daily:
+  parent_transaction: supermarket
+  category: daily
+  amount: 1000
+  sort_order: 2
+
+electricity_october_utility:
+  parent_transaction: electricity_october
+  category: utility
+  sort_order: 1
+
+october_salary_salary:
+  parent_transaction: october_salary
+  category: salary
+  sort_order: 1

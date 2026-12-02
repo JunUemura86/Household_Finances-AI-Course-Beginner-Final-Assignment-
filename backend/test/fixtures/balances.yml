@@ -1,0 +1,5 @@
+# テスト用の作り物のデータ（D-8 1-5）。金額は架空のもの
+husband_salary_october:
+  account: husband_salary
+  balance_month: 2026-10-01
+  amount: 300000

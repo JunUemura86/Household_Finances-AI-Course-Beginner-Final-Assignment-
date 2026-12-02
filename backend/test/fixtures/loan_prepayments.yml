@@ -1,0 +1,7 @@
+# テスト用の作り物のデータ（D-8 1-5）
+husband_housing_december:
+  loan: husband_housing
+  paid_month: 2026-12-01
+  amount: 1000000
+  prepay_type: shorten
+  target: monthly

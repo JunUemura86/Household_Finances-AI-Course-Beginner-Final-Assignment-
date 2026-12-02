@@ -1,0 +1,26 @@
+# テスト用の作り物のデータ（D-8 1-5）。お店の名前・金額は架空のもの
+supermarket:
+  date: 2026-10-10
+  kind: expense
+  amount: 5000
+  payee: 〇〇スーパー
+  card: husband_rakuten
+  source: csv
+  csv_import: october
+
+electricity_october:
+  date: 2026-10-27
+  kind: expense
+  amount: 8000
+  payee: 電気代
+  account: husband_salary
+  source: recurring
+  recurring: electricity
+
+october_salary:
+  date: 2026-10-25
+  kind: income
+  amount: 250000
+  payee: 給与
+  account: husband_salary
+  source: manual

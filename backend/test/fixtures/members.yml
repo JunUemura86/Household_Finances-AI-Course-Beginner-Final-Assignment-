@@ -1,0 +1,8 @@
+# テスト用の作り物のデータ（D-8 1-5）
+husband:
+  name: 夫
+  sort_order: 1
+
+wife:
+  name: 妻
+  sort_order: 2

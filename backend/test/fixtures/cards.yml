@@ -1,0 +1,7 @@
+# テスト用の作り物のデータ（D-8 1-5）
+husband_rakuten:
+  member: husband
+  company: rakuten
+  label: 夫の楽天カード
+  debit_account: husband_salary
+  is_active: true
