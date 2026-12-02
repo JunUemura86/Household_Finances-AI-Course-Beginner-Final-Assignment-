@@ -9,6 +9,9 @@ import { confirmDialog } from '@/components/useConfirm'
 import { showToast } from '@/components/useToast'
 import { mockDb, nextId } from '@/mock/data'
 import {
+  activeAccounts,
+  activeCards,
+  activeInsuranceTypes,
   insurancePaymentLabel,
   insuranceTypeName,
   memberName,
@@ -376,7 +379,7 @@ async function remove(): Promise<void> {
       <label for="ins-type">種類</label>
       <select id="ins-type" v-model.number="form.insurance_type_id">
         <option :value="0" disabled>選ぶ</option>
-        <option v-for="t in mockDb.insuranceTypes" :key="t.id" :value="t.id">{{ t.name }}</option>
+        <option v-for="t in activeInsuranceTypes()" :key="t.id" :value="t.id">{{ t.name }}</option>
       </select>
       <span v-if="errors.type" class="field-error">{{ errors.type }}</span>
     </div>
@@ -531,12 +534,12 @@ async function remove(): Promise<void> {
         <select id="ins-payment" v-model="form.payment">
           <option value="" disabled>口座・カードから選ぶ</option>
           <optgroup label="口座（固定費にも自動で登録されます）">
-            <option v-for="a in mockDb.accounts" :key="a.id" :value="`account:${a.id}`">
+            <option v-for="a in activeAccounts()" :key="a.id" :value="`account:${a.id}`">
               {{ a.bank_name }} {{ a.label }}
             </option>
           </optgroup>
           <optgroup label="カード（CSV の取り込みで記録されます）">
-            <option v-for="c in mockDb.cards" :key="c.id" :value="`card:${c.id}`">
+            <option v-for="c in activeCards()" :key="c.id" :value="`card:${c.id}`">
               {{ c.label }}
             </option>
           </optgroup>

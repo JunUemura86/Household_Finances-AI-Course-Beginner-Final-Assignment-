@@ -41,9 +41,15 @@ export function memberOf(t: Pick<Transaction, 'account_id' | 'card_id'>): number
   return null
 }
 
+/** 使用中の支出の費目（非表示にしたものは選択肢に出さない） */
 export function expenseCategories(): Category[] {
-  return mockDb.categories.filter((c) => c.kind === 'expense')
+  return mockDb.categories.filter((c) => c.kind === 'expense' && c.is_active)
 }
+
+export const activeCategories = () => mockDb.categories.filter((c) => c.is_active)
+export const activeAccounts = () => mockDb.accounts.filter((a) => a.is_active)
+export const activeCards = () => mockDb.cards.filter((c) => c.is_active)
+export const activeInsuranceTypes = () => mockDb.insuranceTypes.filter((t) => t.is_active)
 
 // ---- 費目ごとの金額（T-11 のルール） ----
 
@@ -432,4 +438,50 @@ export function syncLoanRecurring(loan: Loan): void {
   }
   if (index >= 0) Object.assign(mockDb.recurrings[index], data)
   else mockDb.recurrings.push({ id: nextId(mockDb.recurrings), ...data })
+}
+
+// ---- 設定（SC-14・SC-15：消すときのルール D-4 3-11） ----
+
+/** 使われていれば非表示（is_active を false）、使われていなければ本当に消す */
+function hideOrRemove<T extends { id: number; is_active: boolean }>(
+  list: T[],
+  id: number,
+  isUsed: boolean,
+): void {
+  const index = list.findIndex((x) => x.id === id)
+  if (index < 0) return
+  if (isUsed) list[index].is_active = false
+  else list.splice(index, 1)
+}
+
+export function deleteAccount(id: number): void {
+  const used =
+    mockDb.transactions.some((t) => t.account_id === id) ||
+    mockDb.balances.some((b) => b.account_id === id) ||
+    mockDb.cards.some((c) => c.debit_account_id === id) ||
+    mockDb.recurrings.some((r) => r.account_id === id) ||
+    mockDb.insurances.some((i) => i.payment_account_id === id) ||
+    mockDb.loans.some((l) => l.account_id === id)
+  hideOrRemove(mockDb.accounts, id, used)
+}
+
+export function deleteCard(id: number): void {
+  const used =
+    mockDb.transactions.some((t) => t.card_id === id) ||
+    mockDb.insurances.some((i) => i.payment_card_id === id)
+  hideOrRemove(mockDb.cards, id, used)
+}
+
+export function deleteCategory(id: number): void {
+  const used =
+    mockDb.transactions.some((t) => t.items.some((i) => i.category_id === id)) ||
+    mockDb.budgets.some((b) => b.category_id === id) ||
+    mockDb.categoryRules.some((r) => r.category_id === id) ||
+    mockDb.recurrings.some((r) => r.category_id === id)
+  hideOrRemove(mockDb.categories, id, used)
+}
+
+export function deleteInsuranceType(id: number): void {
+  const used = mockDb.insurances.some((i) => i.insurance_type_id === id)
+  hideOrRemove(mockDb.insuranceTypes, id, used)
 }

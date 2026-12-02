@@ -16,7 +16,7 @@ import { filters } from '@/components/useFilters'
 import { showToast } from '@/components/useToast'
 import { vHalfWidthNumber } from '@/components/halfWidthNumber'
 import { mockDb } from '@/mock/data'
-import { assetSummaryOf, assetTrendOf, balanceOf, memberName } from '@/mock/api'
+import { activeAccounts, assetSummaryOf, assetTrendOf, balanceOf, memberName } from '@/mock/api'
 import { addMonths, monthOf, today } from '@/utils/date'
 import { formatMonth, formatYen } from '@/utils/format'
 import { preventImeEnter } from '@/utils/ime'
@@ -75,7 +75,7 @@ const form = reactive<Record<number, string>>({})
 const error = ref('')
 
 function loadForm(): void {
-  for (const a of mockDb.accounts) {
+  for (const a of activeAccounts()) {
     const value = balanceOf(a.id, inputMonth.value)
     form[a.id] = value === null ? '' : String(value)
   }
@@ -84,14 +84,14 @@ function loadForm(): void {
 watch(inputMonth, loadForm, { immediate: true })
 
 function save(): void {
-  for (const a of mockDb.accounts) {
+  for (const a of activeAccounts()) {
     const text = form[a.id]
     if (toHalfWidthNumber(text) !== '' && (parseInteger(text) ?? -1) < 0) {
       error.value = `「${a.bank_name} ${a.label}」の残高は数字で入力してください`
       return
     }
   }
-  for (const a of mockDb.accounts) {
+  for (const a of activeAccounts()) {
     const index = mockDb.balances.findIndex(
       (b) => b.account_id === a.id && b.balance_month === inputMonth.value,
     )
@@ -154,7 +154,7 @@ function save(): void {
       通帳を見て、月末の残高を入れます。横に先月の残高を出すので、桁の間違いに気づけます。
     </p>
 
-    <div v-for="a in mockDb.accounts" :key="a.id" class="balance-row">
+    <div v-for="a in activeAccounts()" :key="a.id" class="balance-row">
       <label :for="`balance-${a.id}`" class="balance-label">
         {{ a.bank_name }} {{ a.label }}
         <span class="sub-text">（{{ memberName(a.member_id) }}）</span>

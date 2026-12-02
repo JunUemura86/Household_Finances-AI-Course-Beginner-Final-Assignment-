@@ -6,7 +6,7 @@ import { useRouter } from 'vue-router'
 import { showToast } from '@/components/useToast'
 import { filters } from '@/components/useFilters'
 import { mockDb, nextId } from '@/mock/data'
-import { expenseCategories } from '@/mock/api'
+import { activeCards, expenseCategories } from '@/mock/api'
 import { addDays, monthOf, today } from '@/utils/date'
 import { formatDate, formatYen } from '@/utils/format'
 
@@ -23,7 +23,7 @@ interface PreviewRow {
 
 const router = useRouter()
 const step = ref<1 | 2>(1)
-const cardId = ref(mockDb.cards[0]?.id ?? 0)
+const cardId = ref(activeCards()[0]?.id ?? 0)
 const fileName = ref('')
 const rows = ref<PreviewRow[]>([])
 const skippedCount = 3
@@ -110,7 +110,7 @@ function importRows(): void {
     <div class="field">
       <label for="csv-card">カード</label>
       <select id="csv-card" v-model.number="cardId">
-        <option v-for="c in mockDb.cards" :key="c.id" :value="c.id">{{ c.label }}</option>
+        <option v-for="c in activeCards()" :key="c.id" :value="c.id">{{ c.label }}</option>
       </select>
     </div>
     <div class="field">

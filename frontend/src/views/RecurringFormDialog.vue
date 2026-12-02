@@ -5,7 +5,7 @@ import BaseDialog from '@/components/BaseDialog.vue'
 import { confirmDialog } from '@/components/useConfirm'
 import { showToast } from '@/components/useToast'
 import { mockDb, nextId } from '@/mock/data'
-import { expenseCategories } from '@/mock/api'
+import { activeAccounts, expenseCategories } from '@/mock/api'
 import type { Recurring } from '@/types/models'
 import { monthOf, today } from '@/utils/date'
 import { preventImeEnter } from '@/utils/ime'
@@ -121,7 +121,7 @@ async function remove(): Promise<void> {
         <label for="rc-account">引き落とし口座</label>
         <select id="rc-account" v-model.number="form.account_id">
           <option :value="0" disabled>選ぶ</option>
-          <option v-for="a in mockDb.accounts" :key="a.id" :value="a.id">
+          <option v-for="a in activeAccounts()" :key="a.id" :value="a.id">
             {{ a.bank_name }} {{ a.label }}
           </option>
         </select>

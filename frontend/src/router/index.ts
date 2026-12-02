@@ -12,13 +12,13 @@ import InsuranceDetailView from '@/views/InsuranceDetailView.vue'
 import LoanListView from '@/views/LoanListView.vue'
 import LoanDetailView from '@/views/LoanDetailView.vue'
 import LoanSimulationView from '@/views/LoanSimulationView.vue'
-import ComingSoonView from '@/views/ComingSoonView.vue'
+import AccountSettingsView from '@/views/AccountSettingsView.vue'
+import OptionSettingsView from '@/views/OptionSettingsView.vue'
+import LoginView from '@/views/LoginView.vue'
 
 declare module 'vue-router' {
   interface RouteMeta {
     title: string
-    // モックで何回目に作る画面か（作り終えたら消す）
-    round?: number
     // ログイン画面だけは、メニューのない形で表示する
     layout?: 'none'
   }
@@ -43,19 +43,11 @@ export const router = createRouter({
     { path: '/loans/:id', component: LoanDetailView, meta: { title: 'ローンの詳細' } },
     {
       path: '/settings/accounts',
-      component: ComingSoonView,
-      meta: { title: '口座・カードの管理', round: 5 },
+      component: AccountSettingsView,
+      meta: { title: '口座・カードの管理' },
     },
-    {
-      path: '/settings/options',
-      component: ComingSoonView,
-      meta: { title: '選択肢の管理', round: 5 },
-    },
-    {
-      path: '/login',
-      component: ComingSoonView,
-      meta: { title: 'ログイン', round: 5, layout: 'none' },
-    },
+    { path: '/settings/options', component: OptionSettingsView, meta: { title: '選択肢の管理' } },
+    { path: '/login', component: LoginView, meta: { title: 'ログイン', layout: 'none' } },
     { path: '/:pathMatch(.*)*', redirect: '/' },
   ],
 })

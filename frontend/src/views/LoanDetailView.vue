@@ -10,6 +10,7 @@ import { showToast } from '@/components/useToast'
 import { mockDb, nextId } from '@/mock/data'
 import {
   accountLabel,
+  activeAccounts,
   loanScheduleOf,
   loanSummaryOf,
   memberName,
@@ -491,7 +492,7 @@ async function remove(): Promise<void> {
       <label for="ln-account">返済口座（固定費にも自動で登録されます）</label>
       <select id="ln-account" v-model.number="form.account_id">
         <option :value="0" disabled>選ぶ</option>
-        <option v-for="a in mockDb.accounts" :key="a.id" :value="a.id">
+        <option v-for="a in activeAccounts()" :key="a.id" :value="a.id">
           {{ a.bank_name }} {{ a.label }}
         </option>
       </select>

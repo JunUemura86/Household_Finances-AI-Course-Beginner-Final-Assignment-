@@ -6,8 +6,7 @@ import KakeiboTabs from '@/components/KakeiboTabs.vue'
 import MemberSwitch from '@/components/MemberSwitch.vue'
 import MonthSwitcher from '@/components/MonthSwitcher.vue'
 import { filters } from '@/components/useFilters'
-import { mockDb } from '@/mock/data'
-import { computeItems, paymentLabel, transactionsOf } from '@/mock/api'
+import { activeCategories, computeItems, paymentLabel, transactionsOf } from '@/mock/api'
 import { sourceLabels } from '@/types/codes'
 import type { Transaction } from '@/types/models'
 import { formatYen } from '@/utils/format'
@@ -70,7 +69,7 @@ const categoryText = (t: Transaction) =>
     <MemberSwitch />
     <select v-model.number="categoryId" aria-label="費目で絞り込む">
       <option :value="0">費目：すべて</option>
-      <option v-for="c in mockDb.categories" :key="c.id" :value="c.id">{{ c.name }}</option>
+      <option v-for="c in activeCategories()" :key="c.id" :value="c.id">{{ c.name }}</option>
     </select>
     <input
       v-model="payeeQuery"

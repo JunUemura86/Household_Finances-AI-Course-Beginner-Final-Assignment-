@@ -5,7 +5,13 @@ import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import HelpButton from '@/components/HelpButton.vue'
 import { mockDb } from '@/mock/data'
-import { insuranceTypeName, memberName, monthlyPremium, premiumText } from '@/mock/api'
+import {
+  activeInsuranceTypes,
+  insuranceTypeName,
+  memberName,
+  monthlyPremium,
+  premiumText,
+} from '@/mock/api'
 import type { Insurance } from '@/types/models'
 import { daysUntil } from '@/utils/date'
 import { formatYen } from '@/utils/format'
@@ -49,7 +55,7 @@ function dateNote(ins: Insurance): { text: string; soon: boolean } | null {
   <div class="toolbar">
     <select v-model.number="typeId" aria-label="種類で絞り込む">
       <option :value="0">種類：すべて</option>
-      <option v-for="t in mockDb.insuranceTypes" :key="t.id" :value="t.id">{{ t.name }}</option>
+      <option v-for="t in activeInsuranceTypes()" :key="t.id" :value="t.id">{{ t.name }}</option>
     </select>
     <label class="check"> <input v-model="activeOnly" type="checkbox" /> 加入中のみ </label>
   </div>

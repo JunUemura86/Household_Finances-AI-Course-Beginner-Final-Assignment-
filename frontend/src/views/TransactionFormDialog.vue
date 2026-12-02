@@ -5,6 +5,7 @@ import BaseDialog from '@/components/BaseDialog.vue'
 import { confirmDialog } from '@/components/useConfirm'
 import { showToast } from '@/components/useToast'
 import { mockDb, nextId } from '@/mock/data'
+import { activeAccounts, activeCards } from '@/mock/api'
 import type { Kind } from '@/types/codes'
 import type { Transaction } from '@/types/models'
 import { today } from '@/utils/date'
@@ -40,7 +41,12 @@ const form = reactive({
 })
 const errors = ref<Record<string, string>>({})
 
-const categoryOptions = computed(() => mockDb.categories.filter((c) => c.kind === form.kind))
+// 使用中の費目だけを出す。ただし、この収支にすでに付いている費目は出す
+const categoryOptions = computed(() =>
+  mockDb.categories.filter(
+    (c) => c.kind === form.kind && (c.is_active || form.items.some((i) => i.category_id === c.id)),
+  ),
+)
 
 // 収入・支出を切り替えたら、合わない費目は選び直してもらう
 watch(
@@ -183,12 +189,12 @@ async function remove(): Promise<void> {
         <select id="tx-payment" v-model="form.payment" :disabled="isCsv">
           <option value="" disabled>口座・カードから選ぶ</option>
           <optgroup label="口座">
-            <option v-for="a in mockDb.accounts" :key="a.id" :value="`account:${a.id}`">
+            <option v-for="a in activeAccounts()" :key="a.id" :value="`account:${a.id}`">
               {{ a.bank_name }} {{ a.label }}
             </option>
           </optgroup>
           <optgroup label="カード">
-            <option v-for="c in mockDb.cards" :key="c.id" :value="`card:${c.id}`">
+            <option v-for="c in activeCards()" :key="c.id" :value="`card:${c.id}`">
               {{ c.label }}
             </option>
           </optgroup>

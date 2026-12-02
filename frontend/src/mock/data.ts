@@ -33,14 +33,28 @@ const members: Member[] = [
 ]
 
 const accounts: Account[] = [
-  { id: 1, member_id: 1, bank_name: 'さくら銀行', label: '給与口座' },
-  { id: 2, member_id: 2, bank_name: 'みどり銀行', label: '生活費口座' },
-  { id: 3, member_id: 2, bank_name: 'あおぞら信金', label: '貯金口座' },
+  { id: 1, member_id: 1, bank_name: 'さくら銀行', label: '給与口座', is_active: true },
+  { id: 2, member_id: 2, bank_name: 'みどり銀行', label: '生活費口座', is_active: true },
+  { id: 3, member_id: 2, bank_name: 'あおぞら信金', label: '貯金口座', is_active: true },
 ]
 
 const cards: Card[] = [
-  { id: 1, member_id: 1, company: 'rakuten', label: '夫の楽天カード', debit_account_id: 1 },
-  { id: 2, member_id: 2, company: 'rakuten', label: '妻の楽天カード', debit_account_id: 2 },
+  {
+    id: 1,
+    member_id: 1,
+    company: 'rakuten',
+    label: '夫の楽天カード',
+    debit_account_id: 1,
+    is_active: true,
+  },
+  {
+    id: 2,
+    member_id: 2,
+    company: 'rakuten',
+    label: '妻の楽天カード',
+    debit_account_id: 2,
+    is_active: true,
+  },
 ]
 
 // ---- 費目（要件定義書 ③-5 の最初から用意しておくもの） ----
@@ -70,8 +84,13 @@ const expenseNames = [
 const incomeNames = ['給与', '賞与', '臨時収入', 'その他収入']
 
 const categories: Category[] = [
-  ...expenseNames.map((name, i) => ({ id: i + 1, name, kind: 'expense' as const })),
-  ...incomeNames.map((name, i) => ({ id: 21 + i, name, kind: 'income' as const })),
+  ...expenseNames.map((name, i) => ({
+    id: i + 1,
+    name,
+    kind: 'expense' as const,
+    is_active: true,
+  })),
+  ...incomeNames.map((name, i) => ({ id: 21 + i, name, kind: 'income' as const, is_active: true })),
 ]
 
 /** 費目の名前から番号を引く（データを作るときだけ使う） */
@@ -93,7 +112,7 @@ const insuranceTypes: InsuranceType[] = [
   '火災保険（地震保険を含む）',
   '傷害保険',
   'その他',
-].map((name, i) => ({ id: i + 1, name }))
+].map((name, i) => ({ id: i + 1, name, is_active: true }))
 
 // ---- 保険・ローン（3回目・4回目で項目を足す） ----
 

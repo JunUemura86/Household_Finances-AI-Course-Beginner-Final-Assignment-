@@ -21,6 +21,8 @@ export interface Account {
   member_id: number
   bank_name: string
   label: string
+  /** 使用中か。使われているものを消すと false（非表示）にする（D-4 3-11） */
+  is_active: boolean
 }
 
 export interface Card {
@@ -29,12 +31,16 @@ export interface Card {
   company: Company
   label: string
   debit_account_id: number
+  /** 使用中か。使われているものを消すと false（非表示）にする（D-4 3-11） */
+  is_active: boolean
 }
 
 export interface Category {
   id: number
   name: string
   kind: Kind
+  /** 使用中か。使われているものを消すと false（非表示）にする（D-4 3-11） */
+  is_active: boolean
 }
 
 export interface CategoryRule {
@@ -46,6 +52,8 @@ export interface CategoryRule {
 export interface InsuranceType {
   id: number
   name: string
+  /** 使用中か。使われているものを消すと false（非表示）にする（D-4 3-11） */
+  is_active: boolean
 }
 
 /** 収支の費目（T-11）。amount が null なら均等に分ける */
