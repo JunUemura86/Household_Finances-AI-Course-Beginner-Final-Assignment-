@@ -1,0 +1,50 @@
+// 画面のファイルをまとめる設定（D-1、D-7 1-4）
+const path = require('path')
+const webpack = require('webpack')
+const { VueLoaderPlugin } = require('vue-loader')
+const HtmlWebpackPlugin = require('html-webpack-plugin')
+
+module.exports = (_env, argv) => ({
+  entry: './src/main.ts',
+  output: {
+    // 完成した画面のファイルは backend/public/ に出す（D-7 1-4）
+    path: path.resolve(__dirname, '../backend/public'),
+    filename: 'assets/[name].[contenthash].js',
+    publicPath: '/',
+  },
+  resolve: {
+    extensions: ['.ts', '.js', '.vue'],
+    alias: { '@': path.resolve(__dirname, 'src') },
+  },
+  module: {
+    rules: [
+      { test: /\.vue$/, loader: 'vue-loader' },
+      {
+        test: /\.ts$/,
+        loader: 'ts-loader',
+        // 型のチェックは vue-tsc で別に行い、ここでは速さを優先する
+        options: { appendTsSuffixTo: [/\.vue$/], transpileOnly: true },
+      },
+      { test: /\.css$/, use: ['style-loader', 'css-loader'] },
+    ],
+  },
+  plugins: [
+    new VueLoaderPlugin(),
+    new HtmlWebpackPlugin({ template: './public/index.html' }),
+    new webpack.DefinePlugin({
+      __VUE_OPTIONS_API__: 'true',
+      __VUE_PROD_DEVTOOLS__: 'false',
+      __VUE_PROD_HYDRATION_MISMATCH_DETAILS__: 'false',
+    }),
+  ],
+  devServer: {
+    // スマホからも開けるように、家の Wi-Fi の中に公開する（D-2）
+    host: '0.0.0.0',
+    // 8080 はほかのアプリと重なりやすいので 8081 にする
+    port: 8081,
+    allowedHosts: 'all',
+    // 画面の途中の住所を直接開いても表示できるようにする（D-7 1-4）
+    historyApiFallback: true,
+  },
+  devtool: argv.mode === 'production' ? false : 'eval-source-map',
+})
