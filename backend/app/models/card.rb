@@ -2,6 +2,8 @@
 class Card < ApplicationRecord
   belongs_to :member
   belongs_to :debit_account, class_name: "Account"
+  has_many :transactions
+  has_many :csv_imports
 
   # カード会社はコードで持つ（D-5 2-1）。今は楽天カードだけ
   # validate: true で、決まっていないコードは例外ではなく入力の間違いとして扱う

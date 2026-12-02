@@ -1,0 +1,4 @@
+# テスト用の作り物のデータ（D-8 1-5）。お店の名前は架空のもの
+supermarket:
+  keyword: 〇〇スーパー
+  category: food

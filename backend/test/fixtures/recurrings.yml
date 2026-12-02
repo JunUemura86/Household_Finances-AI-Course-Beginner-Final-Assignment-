@@ -1,0 +1,11 @@
+# テスト用の作り物のデータ（D-8 1-5）。金額は架空のもの
+electricity:
+  name: 電気代
+  amount: 8000
+  category: utility
+  account: husband_salary
+  cycle_months: 1
+  pay_day: 27
+  start_month: 2026-01-01
+  recorded_through: 2026-10-27
+  is_active: true

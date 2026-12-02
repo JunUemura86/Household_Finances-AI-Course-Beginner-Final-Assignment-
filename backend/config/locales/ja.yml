@@ -28,6 +28,14 @@ ja:
         restrict_dependent_destroy:
           has_one: "%{record}が登録されているので消せません"
           has_many: "%{record}が登録されているので消せません"
+        # このアプリだけで使うメッセージ
+        must_be_expense: "は支出の費目を選んでください"
+        before_start_month: "は開始月以降にしてください"
+      models:
+        transaction:
+          attributes:
+            base:
+              account_xor_card: "口座かカードのどちらか一方を選んでください"
 
     # テーブルの日本語の名前（要件定義書 ③-5）
     models:
@@ -35,6 +43,13 @@ ja:
       account: "口座"
       card: "カード"
       balance: "月末残高"
+      category: "費目"
+      category_rule: "振り分けルール"
+      transaction: "収支"
+      csv_import: "取り込み履歴"
+      budget: "予算"
+      recurring: "固定費"
+      transaction_item: "収支の費目"
 
     # 項目の日本語の名前（要件定義書 ③-5）
     attributes:
@@ -57,3 +72,51 @@ ja:
         account: "口座"
         balance_month: "年月"
         amount: "残高"
+      category:
+        name: "費目名"
+        kind: "収入か支出か"
+        is_active: "使用中か"
+        sort_order: "並び順"
+      category_rule:
+        keyword: "キーワード"
+        category: "振り分け先の費目"
+      transaction:
+        date: "日付"
+        kind: "収入か支出か"
+        amount: "金額"
+        payee: "支出先・入金元"
+        account: "口座"
+        card: "カード"
+        memo: "メモ"
+        source: "記録のしかた"
+        csv_import: "取り込み履歴"
+        recurring: "固定費"
+        transaction_items: "費目"
+      csv_import:
+        card: "カード"
+        file_name: "ファイル名"
+        imported_at: "取り込んだ日時"
+        row_count: "取り込んだ件数"
+        skipped_count: "重複で飛ばした件数"
+      budget:
+        category: "費目"
+        target_month: "対象の月"
+        amount: "予算額"
+      recurring:
+        name: "名前"
+        amount: "金額"
+        category: "費目"
+        account: "引き落とし口座"
+        cycle_months: "周期"
+        pay_day: "支払い日"
+        start_month: "開始月"
+        end_month: "終了月"
+        recorded_through: "どの日まで記録したか"
+        is_active: "使用中か"
+      transaction_item:
+        parent_transaction: "収支"
+        category: "費目"
+        # 「同じ収支に同じ費目は1つだけ」のチェックは番号の項目で行うので、こちらにも名前を付ける
+        category_id: "費目"
+        amount: "金額"
+        sort_order: "順番"

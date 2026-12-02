@@ -1,0 +1,9 @@
+# テスト用の作り物のデータ（D-8 1-5）。金額は架空のもの
+food_monthly:
+  category: food
+  amount: 60000
+
+food_december:
+  category: food
+  target_month: 2026-12-01
+  amount: 80000

@@ -4,6 +4,8 @@ class Account < ApplicationRecord
   belongs_to :member
   has_many :cards, foreign_key: :debit_account_id
   has_many :balances
+  has_many :transactions
+  has_many :recurrings
 
   validates :bank_name, presence: true, length: { maximum: 255 }
   validates :label, presence: true, length: { maximum: 255 }

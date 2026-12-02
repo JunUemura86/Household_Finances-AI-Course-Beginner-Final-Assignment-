@@ -36,10 +36,7 @@ class AccountTest < ActiveSupport::TestCase
     assert_includes account.errors.full_messages, "呼び名は255文字以内で入力してください"
   end
 
-  test "カードの引き落とし口座になっている口座は、データベースが消させない（D-5 1-3）" do
-    # 残高のつながりで止まらないよう、先に残高を消しておき、カードのつながりだけを確かめる
-    Balance.where(account: accounts(:husband_salary)).delete_all
-
+  test "使われている口座（残高・カード・収支・固定費）は、データベースが消させない（D-5 1-3）" do
     assert_raises(ActiveRecord::InvalidForeignKey) { accounts(:husband_salary).destroy }
   end
 end
