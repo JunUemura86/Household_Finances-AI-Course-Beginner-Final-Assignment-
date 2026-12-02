@@ -1,6 +1,15 @@
 // データの形（D-4 の JSON の形、D-5 のテーブル）
 // 項目名は API と同じスネークケースのまま使う（D-7 2-2 の例外）
-import type { Company, Kind, Source } from './codes'
+import type {
+  Company,
+  Kind,
+  LoanType,
+  PrepayTarget,
+  PrepayType,
+  RateType,
+  RepaymentMethod,
+  Source,
+} from './codes'
 
 export interface Member {
   id: number
@@ -136,10 +145,67 @@ export interface Insurance {
   pdfs: InsurancePdf[]
 }
 
-/** ローン（T-17）。モックの4回目で項目を足す */
+/** 金利の変更履歴（T-18） */
+export interface LoanRate {
+  id: number
+  start_month: string
+  /** 年利（％） */
+  rate: number
+}
+
+/** 返済額の上書き（T-19） */
+export interface LoanOverride {
+  id: number
+  start_month: string
+  monthly_amount: number
+  bonus_amount: number | null
+}
+
+/** 実際の繰上返済（T-20） */
+export interface LoanPrepayment {
+  id: number
+  paid_month: string
+  amount: number
+  prepay_type: PrepayType
+  target: PrepayTarget
+  memo: string
+}
+
+/** ローン（T-17）。金利・上書き・繰上返済は API-52 と同じく中に持つ */
 export interface Loan {
   id: number
+  member_id: number
+  account_id: number
   label: string
-  /** モックでは、今月の返済予定額を決め打ちで持つ（本番はサーバーが計算する） */
-  mock_monthly_payment: number
+  loan_type: LoanType
+  lender: string
+  original_principal: number
+  final_month: string
+  base_month: string
+  base_balance: number
+  base_bonus_balance: number
+  repayment_method: RepaymentMethod
+  rate_type: RateType
+  five_year_rule: boolean
+  next_review_month: string | null
+  pay_day: number
+  bonus_month_1: number | null
+  bonus_month_2: number | null
+  is_active: boolean
+  rates: LoanRate[]
+  overrides: LoanOverride[]
+  prepayments: LoanPrepayment[]
+}
+
+/** 返済予定表の1行（API-52 の schedule） */
+export interface ScheduleRow {
+  month: string
+  rate: number
+  payment: number
+  principal: number
+  interest: number
+  unpaid_interest: number
+  balance: number
+  is_bonus_month: boolean
+  is_overridden: boolean
 }

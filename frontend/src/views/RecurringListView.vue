@@ -3,9 +3,10 @@
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import KakeiboTabs from '@/components/KakeiboTabs.vue'
-import { mockDb } from '@/mock/data'
+import { loanPaymentIn, mockDb } from '@/mock/data'
 import { accountLabel } from '@/mock/api'
 import type { Recurring } from '@/types/models'
+import { monthOf, today } from '@/utils/date'
 import { formatYen } from '@/utils/format'
 import RecurringFormDialog from './RecurringFormDialog.vue'
 
@@ -24,7 +25,8 @@ function cycleText(r: Recurring): string {
 function amountText(r: Recurring): string {
   if (r.loan_id) {
     const loan = mockDb.loans.find((l) => l.id === r.loan_id)
-    return loan ? `${formatYen(loan.mock_monthly_payment)}（返済予定額）` : '返済予定額'
+    // ローンから作られた固定費は、今月の返済予定額を出す
+    return loan ? `${formatYen(loanPaymentIn(loan, monthOf(today())))}（返済予定額）` : '返済予定額'
   }
   return formatYen(r.amount ?? 0)
 }

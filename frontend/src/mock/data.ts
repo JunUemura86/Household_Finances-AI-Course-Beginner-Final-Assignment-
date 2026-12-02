@@ -17,6 +17,13 @@ import type {
   TransactionItem,
 } from '@/types/models'
 import { addDays, addMonths, dateIn, monthOf, today } from '@/utils/date'
+import { buildSchedule } from './loanCalc'
+
+/** その月の返済予定額。予定表より前の月は、最初の月の額を使う */
+export function loanPaymentIn(loan: Loan, month: string): number {
+  const rows = buildSchedule(loan)
+  return (rows.find((r) => r.month === month) ?? rows[0])?.payment ?? 0
+}
 
 // ---- 名義・口座・カード ----
 
@@ -217,10 +224,100 @@ const insurances: Insurance[] = [
   },
 ]
 
+// 計算の起点は、1年前の月（そこから先をモックの簡単な計算で出す）
+const loanBase = addMonths(thisMonth, -12)
+
 const loans: Loan[] = [
-  { id: 1, label: '住宅ローン（夫）', mock_monthly_payment: 85000 },
-  { id: 2, label: '住宅ローン（妻）', mock_monthly_payment: 62000 },
-  { id: 3, label: 'マイカーローン', mock_monthly_payment: 30000 },
+  {
+    id: 1,
+    member_id: 1,
+    account_id: 1,
+    label: '住宅ローン（夫）',
+    loan_type: 'housing',
+    lender: 'さくら銀行',
+    original_principal: 30_000_000,
+    final_month: '2052-03',
+    base_month: loanBase,
+    base_balance: 24_000_000,
+    base_bonus_balance: 0,
+    repayment_method: 'equal_payment',
+    rate_type: 'variable',
+    five_year_rule: true,
+    next_review_month: '2027-04',
+    pay_day: 27,
+    bonus_month_1: null,
+    bonus_month_2: null,
+    is_active: true,
+    rates: [
+      { id: 1, start_month: loanBase, rate: 0.375 },
+      { id: 2, start_month: addMonths(thisMonth, -5), rate: 0.475 },
+    ],
+    overrides: [],
+    prepayments: [
+      {
+        id: 1,
+        paid_month: addMonths(thisMonth, -3),
+        amount: 1_000_000,
+        prepay_type: 'shorten',
+        target: 'monthly',
+        memo: '冬のボーナスから',
+      },
+    ],
+  },
+  {
+    id: 2,
+    member_id: 2,
+    account_id: 2,
+    label: '住宅ローン（妻）',
+    loan_type: 'housing',
+    lender: 'さくら銀行',
+    original_principal: 20_000_000,
+    final_month: '2052-03',
+    base_month: loanBase,
+    base_balance: 16_000_000,
+    base_bonus_balance: 0,
+    repayment_method: 'equal_payment',
+    rate_type: 'variable',
+    five_year_rule: true,
+    next_review_month: '2027-04',
+    pay_day: 27,
+    bonus_month_1: null,
+    bonus_month_2: null,
+    is_active: true,
+    rates: [
+      { id: 3, start_month: loanBase, rate: 0.375 },
+      { id: 4, start_month: addMonths(thisMonth, -5), rate: 0.475 },
+    ],
+    overrides: [],
+    prepayments: [],
+  },
+  {
+    id: 3,
+    member_id: 1,
+    account_id: 1,
+    label: 'マイカーローン',
+    loan_type: 'car',
+    lender: 'みどりオートローン',
+    original_principal: 3_000_000,
+    final_month: addMonths(thisMonth, 30),
+    base_month: loanBase,
+    base_balance: 1_700_000,
+    base_bonus_balance: 0,
+    repayment_method: 'equal_payment',
+    rate_type: 'fixed',
+    five_year_rule: false,
+    next_review_month: null,
+    pay_day: 27,
+    bonus_month_1: null,
+    bonus_month_2: null,
+    is_active: true,
+    rates: [{ id: 5, start_month: loanBase, rate: 2.5 }],
+    // 銀行の通知とずれたので上書きした例
+    overrides: [
+      { id: 1, start_month: addMonths(thisMonth, -2), monthly_amount: 42_320, bonus_amount: null },
+    ],
+    prepayments: [],
+  },
 ]
 
 // ---- 固定費 ----
@@ -430,7 +527,8 @@ for (let offset = -11; offset <= 0; offset++) {
     addTransaction({
       date: dateIn(month, r.pay_day),
       kind: 'expense',
-      amount: loan ? loan.mock_monthly_payment : (r.amount ?? 0),
+      // ローンから作った固定費は、その月の返済予定額（F-07）
+      amount: loan ? loanPaymentIn(loan, month) : (r.amount ?? 0),
       payee: r.name,
       account_id: r.account_id,
       card_id: null,

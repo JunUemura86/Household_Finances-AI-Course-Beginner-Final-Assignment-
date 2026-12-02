@@ -9,6 +9,9 @@ import RecurringListView from '@/views/RecurringListView.vue'
 import AssetView from '@/views/AssetView.vue'
 import InsuranceListView from '@/views/InsuranceListView.vue'
 import InsuranceDetailView from '@/views/InsuranceDetailView.vue'
+import LoanListView from '@/views/LoanListView.vue'
+import LoanDetailView from '@/views/LoanDetailView.vue'
+import LoanSimulationView from '@/views/LoanSimulationView.vue'
 import ComingSoonView from '@/views/ComingSoonView.vue'
 
 declare module 'vue-router' {
@@ -34,14 +37,10 @@ export const router = createRouter({
     { path: '/insurances', component: InsuranceListView, meta: { title: '保険' } },
     { path: '/insurances/new', component: InsuranceDetailView, meta: { title: '保険の登録' } },
     { path: '/insurances/:id', component: InsuranceDetailView, meta: { title: '保険の詳細' } },
-    { path: '/loans', component: ComingSoonView, meta: { title: 'ローン', round: 4 } },
-    {
-      path: '/loans/simulation',
-      component: ComingSoonView,
-      meta: { title: '繰上返済の試算', round: 4 },
-    },
-    { path: '/loans/new', component: ComingSoonView, meta: { title: 'ローンの登録', round: 4 } },
-    { path: '/loans/:id', component: ComingSoonView, meta: { title: 'ローンの詳細', round: 4 } },
+    { path: '/loans', component: LoanListView, meta: { title: 'ローン' } },
+    { path: '/loans/simulation', component: LoanSimulationView, meta: { title: '繰上返済の試算' } },
+    { path: '/loans/new', component: LoanDetailView, meta: { title: 'ローンの登録' } },
+    { path: '/loans/:id', component: LoanDetailView, meta: { title: 'ローンの詳細' } },
     {
       path: '/settings/accounts',
       component: ComingSoonView,

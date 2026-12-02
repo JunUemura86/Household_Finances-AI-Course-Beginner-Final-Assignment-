@@ -1,7 +1,15 @@
 // 画面モック用の計算（本番ではサーバーが計算して API で返す部分：D-4、D-6）
 import { mockDb, nextId } from './data'
-import type { Category, ComputedItem, Insurance, Transaction } from '@/types/models'
-import { addMonths, daysUntil, monthOf } from '@/utils/date'
+import type {
+  Category,
+  ComputedItem,
+  Insurance,
+  Loan,
+  ScheduleRow,
+  Transaction,
+} from '@/types/models'
+import { addMonths, daysUntil, monthOf, today } from '@/utils/date'
+import { buildSchedule, rateAt } from './loanCalc'
 import { formatYen } from '@/utils/format'
 
 // ---- 名前を引く ----
@@ -314,6 +322,113 @@ export function syncInsuranceRecurring(ins: Insurance): void {
     end_month: null,
     insurance_id: ins.id,
     loan_id: null,
+  }
+  if (index >= 0) Object.assign(mockDb.recurrings[index], data)
+  else mockDb.recurrings.push({ id: nextId(mockDb.recurrings), ...data })
+}
+
+// ---- ローン（SC-11〜SC-13：API-51・API-52・API-65） ----
+
+/** 返済予定表（API-52 の schedule） */
+export function loanScheduleOf(loan: Loan): ScheduleRow[] {
+  return buildSchedule(loan)
+}
+
+export interface LoanSummary {
+  balance: number
+  progress_rate: number
+  this_month: ScheduleRow | null
+  current_rate: number
+  payoff_month: string | null
+}
+
+/** 概要（API-52 の summary）。残高は今月の返済が終わったあとの残高（D-4 4-7） */
+export function loanSummaryOf(loan: Loan): LoanSummary {
+  const rows = loanScheduleOf(loan)
+  const thisMonth = monthOf(today())
+  const thisRow = rows.find((r) => r.month === thisMonth) ?? null
+  const done = rows.filter((r) => r.month <= thisMonth)
+  const balance = done.length ? (done.at(-1) as ScheduleRow).balance : loan.base_balance
+  return {
+    balance,
+    progress_rate: Math.floor(
+      ((loan.original_principal - balance) / loan.original_principal) * 100,
+    ),
+    this_month: thisRow,
+    current_rate: rateAt(loan, thisMonth),
+    payoff_month: rows.at(-1)?.month ?? null,
+  }
+}
+
+const sumInterest = (rows: ScheduleRow[]) => rows.reduce((s, r) => s + r.interest, 0)
+
+export interface SimulationResult {
+  current: { payoff_month: string | null; monthly_payment: number }
+  shorten: { interest_saved: number; payoff_month: string | null; monthly_payment: number }
+  reduce: { interest_saved: number; payoff_month: string | null; monthly_payment: number }
+}
+
+/**
+ * 繰上返済の試算（API-65、D-6 4-7）。毎月分に対して行い、今の金利が続くと仮定する
+ * 入力の間違いがあれば、日本語のメッセージを返す
+ */
+export function simulatePrepayment(
+  loan: Loan,
+  amount: number,
+  month: string,
+): SimulationResult | string {
+  const base = loanScheduleOf(loan)
+  const thisMonth = monthOf(today())
+  const payoff = base.at(-1)?.month ?? thisMonth
+  if (month < thisMonth || month > payoff) {
+    return '時期は、今月から完済予定の月までの間で選んでください'
+  }
+  const balanceThen = base.find((r) => r.month === month)?.balance ?? 0
+  if (amount >= balanceThen) return '金額が残高を超えています'
+
+  const paymentAfter = (rows: ScheduleRow[]) =>
+    rows.find((r) => r.month === addMonths(month, 1))?.payment ?? 0
+  const run = (type: 'shorten' | 'reduce') => {
+    const rows = buildSchedule(loan, [
+      { id: 0, paid_month: month, amount, prepay_type: type, target: 'monthly', memo: '' },
+    ])
+    return {
+      interest_saved: sumInterest(base) - sumInterest(rows),
+      payoff_month: rows.at(-1)?.month ?? null,
+      monthly_payment: paymentAfter(rows),
+    }
+  }
+  return {
+    current: { payoff_month: payoff, monthly_payment: paymentAfter(base) },
+    shorten: run('shorten'),
+    reduce: run('reduce'),
+  }
+}
+
+/** ローンから作る固定費（F-07）。金額は空にし、その月の返済予定額を使う */
+export function syncLoanRecurring(loan: Loan): void {
+  const index = mockDb.recurrings.findIndex((r) => r.loan_id === loan.id)
+  if (!loan.is_active) {
+    if (index >= 0) mockDb.recurrings.splice(index, 1)
+    return
+  }
+  const categoryName =
+    loan.loan_type === 'housing'
+      ? '住宅ローン返済'
+      : loan.loan_type === 'car'
+        ? 'カーローン返済'
+        : 'その他'
+  const data = {
+    name: loan.label,
+    amount: null,
+    category_id: mockDb.categories.find((c) => c.name === categoryName)?.id ?? 0,
+    account_id: loan.account_id,
+    cycle_months: 1,
+    pay_day: loan.pay_day,
+    start_month: addMonths(loan.base_month, 1),
+    end_month: null,
+    insurance_id: null,
+    loan_id: loan.id,
   }
   if (index >= 0) Object.assign(mockDb.recurrings[index], data)
   else mockDb.recurrings.push({ id: nextId(mockDb.recurrings), ...data })
