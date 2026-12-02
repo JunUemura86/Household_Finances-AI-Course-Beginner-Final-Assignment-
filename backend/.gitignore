@@ -1,0 +1,19 @@
+# Rails 側でリポジトリに入れないもの（D-7 1-5）
+# リポジトリ全体の決まりは、一番上の .gitignore に書いている
+
+# Rails の秘密の鍵（これがあると暗号化した設定を読めてしまう）
+/config/master.key
+
+# 動かすたびにできるファイル
+/log/*
+!/log/.keep
+/tmp/*
+!/tmp/.keep
+/tmp/pids/*
+!/tmp/pids/.keep
+/tmp/storage/*
+!/tmp/storage/.keep
+
+# 保険の PDF（本物の書類）
+/storage/*
+!/storage/.keep

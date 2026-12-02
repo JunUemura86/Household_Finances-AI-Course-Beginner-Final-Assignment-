@@ -1,0 +1,39 @@
+# 自宅用：Rails（app）と MySQL（db）をまとめて起動する設定（D-2, D-7 1-1）
+# 使い方：.env.example を .env にコピーして値を書いてから `docker compose up`
+
+services:
+  db:
+    # 誰がいつ作り直しても同じ番号になるよう、細かい番号まで書く（D-7 3-1）
+    image: mysql:8.4.13
+    environment:
+      MYSQL_ROOT_PASSWORD: ${DB_PASSWORD:?.env に DB_PASSWORD を書いてください}
+    volumes:
+      # データベースの中身は、箱を消しても消えない場所に保存する（D-2）
+      - db-data:/var/lib/mysql
+    healthcheck:
+      # MySQL が受け付けられる状態になったかを確かめる
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-p${DB_PASSWORD}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    # PC を起動したら、Docker と一緒に自動で起動する（D-2）
+    restart: unless-stopped
+
+  app:
+    build: ./backend
+    env_file: .env
+    environment:
+      DB_HOST: db
+    ports:
+      # スマホからは http://（Mac の名前）.local:3000 で開く（D-2）
+      - "3000:3000"
+    volumes:
+      # プログラムを直したら、箱を作り直さずにすぐ反映されるようにする
+      - ./backend:/app
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  db-data:

@@ -29,6 +29,7 @@ Rails の標準の形に、services/ を足す。
 backend/
 ├── app/
 │   ├── controllers/api/   API の窓口（API-01〜API-65）。1つの「もの」に1ファイル
+│   ├── controllers/frontend_controller.rb  画面の入り口（index.html）を返す窓口（1-4）
 │   ├── models/            テーブルごとの部品（T-01〜T-21）と、入力のチェック
 │   ├── services/          込み入った処理（D-6 で決めたもの）
 │   ├── jobs/              毎朝の処理（D-6 1・2）
@@ -39,7 +40,10 @@ backend/
 │   └── seeds.rb           最初に入れておくデータ（D-5 4-6）
 ├── public/                できあがった画面のファイルを置く場所（1-4）
 ├── storage/               保険の PDF（リポジトリには入れない）
-└── test/                  テスト（D-8 で決める）
+├── test/                  テスト（D-8 で決める）
+├── Dockerfile             Rails を動かす箱の作り方（D-2）
+├── .gitignore             Rails 側でリポジトリに入れないもの（1-5）
+└── .ruby-version          Ruby のバージョン（3-1）
 ```
 
 **services/ に置く部品**
@@ -79,6 +83,14 @@ frontend/
 - 作っている途中は、webpack の開発用サーバーで画面を動かす（D-2）。入口は 8081 番（8080 はほかのアプリと重なりやすいため）
 - 完成したら、webpack が画面のファイルをまとめて backend/public/ に出力する。Rails はそれをそのままブラウザに届ける
 - `/api/` で始まらない住所は、すべて画面の入り口（index.html）を返すように Rails を設定する。ブラウザで画面の途中の住所（例：`/loans/3`）を直接開いても表示できるようにするため
+- 画面の入り口は `frontend_controller.rb` が返す。画面のファイルをまだ作っていない（`npm run build` をしていない）ときは、その旨を日本語で表示する
+- 次の住所は、画面の入り口を返さない
+
+| 住所 | 返すもの | 理由 |
+|---|---|---|
+| `/api/` で始まり、どの API にも当たらないもの | 404 と「見つかりません」の JSON（D-4 1-5） | API の呼び間違いを、画面の入り口と取り違えないため |
+| `/rails/` で始まるもの | Rails の標準の動き | 保険の PDF の受け渡しなど、Rails の内部で使う住所のため |
+| `/up` | Rails が動いているかの確認（Rails の標準） | － |
 
 ### 1-5. リポジトリに入れないもの（.gitignore）
 
@@ -90,6 +102,10 @@ frontend/
 | `frontend/node_modules/` | 道具の本体。`package.json` から入れ直せるため |
 | `*.csv` | カードの明細（本物の家計のデータ）を、うっかり入れないように |
 | `infra/` の state（`*.tfstate`）と、値を書いたファイル（`*.tfvars`） | データベースのパスワードや、家の IP アドレスが入るため（D-9 3-2） |
+| `backend/log/`・`backend/tmp/` の中身 | 動かすたびにできるファイルのため |
+| `backend/config/master.key` | Rails の秘密の鍵。credentials は使わない（3-2）ので作らないが、もしできても入らないようにするため |
+
+- Rails 側のものは `backend/.gitignore`、それ以外はリポジトリの一番上の `.gitignore` に書く
 
 ## 2. 名前の付け方・書き方のルール
 
@@ -256,3 +272,4 @@ frontend/
 | 2026-12-01 | 3-2 の .env の一覧に APP_HTTPS を追加 | D-9 で、AWS のときだけ HTTPS の設定にすると決めたため |
 | 2026-12-01 | 1-1 に infra/ と docker-compose.aws.yml、1-5 に Terraform の state などのファイル、3-2 に MAIL_ENABLED を追加 | D-9 で、AWS の作り方とメールの扱いが決まったため |
 | 2026-12-01 | TypeScript を 6.0 系に決めた（3-1）。1-3 に utils/・mock/ を追加し、1-4 に開発用サーバーの入口（8081 番）を追記 | 画面モックを作り始めたときに確かめた結果。typescript-eslint が TypeScript 7 に対応していなかったため。8080 がほかのアプリと重なったため |
+| 2026-12-02 | 1-2 に frontend_controller.rb・Dockerfile・.gitignore・.ruby-version を追加。1-4 に画面の入り口を返さない住所を追記。1-5 に log/・tmp/・master.key と、.gitignore の分け方を追記 | 本番のアプリの段階1（Issue #9）で Rails の土台を作り、実際の形が決まったため |

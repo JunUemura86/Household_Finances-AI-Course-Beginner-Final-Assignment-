@@ -1,0 +1,10 @@
+# 箱（Docker イメージ）に入れないもの
+
+# 秘密の値・秘密の鍵
+/.env*
+/config/master.key
+
+# 動かすたびにできるファイル・保険の PDF
+/log/*
+/tmp/*
+/storage/*
