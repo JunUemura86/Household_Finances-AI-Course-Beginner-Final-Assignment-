@@ -1,0 +1,19 @@
+# 住所（URL）と窓口の対応（D-4 1-1、D-7 1-4）
+Rails.application.routes.draw do
+  # Rails が動いているかの確認用（Rails の標準）
+  get "up" => "rails/health#show", as: :rails_health_check
+
+  # API はすべて /api/ で始める（D-4 1-1）
+  namespace :api do
+    get "health", to: "health#show"
+
+    # 上のどれにも当たらない /api/ の住所は 404（D-4 1-5）
+    match "*path", to: "errors#not_found", via: :all
+  end
+
+  # それ以外の住所は、すべて画面の入り口を返す（D-7 1-4）
+  # ただし Rails の内部の住所（/rails/ で始まる。PDF の受け渡しなど）は除く
+  root "frontend#index"
+  get "*path", to: "frontend#index",
+               constraints: ->(request) { !request.path.start_with?("/rails/") && request.format.html? }
+end

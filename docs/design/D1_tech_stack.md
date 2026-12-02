@@ -37,6 +37,8 @@
 | 画面 | ESLint・Prettier | 書き間違いを見つける・書き方をそろえる（D-7 2-6） | － |
 | サーバー | RuboCop（Rails に最初から入っている） | 書き方のずれや書き間違いを教えてくれる（D-7 2-6） | － |
 | サーバー | Minitest（Rails に最初から入っている） | サーバー側のテスト（D-8） | － |
+| サーバー | Brakeman（Rails に最初から入っている） | プログラムに、よくある危ない書き方（SQL インジェクションなど）がないかを調べる | － |
+| サーバー | bundler-audit（Rails に最初から入っている） | 使っている道具に、知られている弱点がないかを調べる | － |
 | 画面 | Jest・Vue Test Utils | 画面側のテスト。Vitest は中で Vite を使うので使わない（D-8） | － |
 | AWS | nginx・certbot（AWS のときだけ） | HTTPS の暗号化と、Let's Encrypt の無料の証明書の取得（D-9 2） | NF-25 |
 | AWS | Terraform | EC2・RDS をファイルに書いた内容で作り、まとめて消す（D-9 3） | NF-23 |
@@ -75,3 +77,4 @@
 | 2026-12-01 | 使う主な道具に nginx・certbot を追加 | D-9 で HTTPS のしかたが決まったため |
 | 2026-12-01 | 使う主な道具に Terraform を追加 | D-9 で AWS の作り方が決まったため |
 | 2026-12-01 | TypeScript を 6.0 系に決めた | 画面モックを作り始めたときに、typescript-eslint が TypeScript 7 に対応していないと分かったため（D-7 3-1） |
+| 2026-12-02 | 使う主な道具に Brakeman・bundler-audit を追加 | 本番のアプリの段階1（Issue #9）で、Rails の標準で入るこの2つを、家計のデータを扱うので残すと決めたため |
