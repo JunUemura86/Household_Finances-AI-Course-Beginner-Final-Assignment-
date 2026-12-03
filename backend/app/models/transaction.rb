@@ -20,14 +20,15 @@ class Transaction < ApplicationRecord
   CSV_LOCKED_FIELDS = { date: :date, amount: :amount, payee: :payee, card_id: :card }.freeze
 
   validates :date, presence: true
-  validates :amount, presence: true, numericality: { only_integer: true } # 返金はマイナスの支出
+  validates :amount, presence: true, numericality: { only_integer: true, allow_nil: true } # 返金はマイナスの支出
   validates :payee, length: { maximum: 255 }
   # 同じ固定費・同じ日付の収支は1つだけ（データベースの一意制約と二重に守る）
   validates :date, uniqueness: { scope: :recurring_id }, if: :recurring_id?
   validate :account_xor_card
-  validate :items_must_be_valid
-  validate :selections_must_be_active
   validate :csv_fields_must_not_change, on: :update
+  validate :selections_must_be_active
+  # 金額の間違いが先に分かるよう、費目のチェックは最後にする
+  validate :items_must_be_valid
 
   # 費目を、画面から届いた並びのとおりに付け直す（D-4 4-3）
   # list：[{ category_id: 1, amount: nil }, { category_id: 3, amount: 1000 }]。1つ目が「最初の費目」
@@ -104,6 +105,8 @@ class Transaction < ApplicationRecord
     rest = list.drop(1)
     return if rest.none?(&:amount)
     return errors.add(:items, :mixed_amounts) unless rest.all?(&:amount)
+    # 金額そのものが間違っていれば、合計とは比べない（同じ間違いを2回伝えないため）
+    return if errors.include?(:amount)
 
     rest_sum = rest.sum(&:amount)
     over = amount.to_i >= 0 ? rest_sum > amount.to_i : rest_sum < amount.to_i
