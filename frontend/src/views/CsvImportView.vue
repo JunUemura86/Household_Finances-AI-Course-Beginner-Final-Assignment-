@@ -1,13 +1,15 @@
 <script setup lang="ts">
 // SC-04 CSV 取り込み（F-01〜F-03、D-6 3）
-// モックでは、どのファイルを選んでも同じ作り物の明細を表示する
-import { computed, ref } from 'vue'
+// ① カードとファイルを選んで読み込む（API-05：保存しない）→ ② 費目を確かめる → ③ 取り込む（API-06）
+import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { showToast } from '@/components/useToast'
 import { filters } from '@/components/useFilters'
-import { mockDb, nextId } from '@/mock/data'
-import { activeCards, expenseCategories } from '@/mock/api'
-import { addDays, monthOf, today } from '@/utils/date'
+import { asApiError } from '@/api/client'
+import { importCsv, previewCsv, type CsvPreview } from '@/api/csvImports'
+import { fetchCards, fetchCategories } from '@/api/settings'
+import type { Card, Category } from '@/types/models'
+import { monthOf } from '@/utils/date'
 import { formatDate, formatYen } from '@/utils/format'
 
 interface PreviewRow {
@@ -23,82 +25,112 @@ interface PreviewRow {
 
 const router = useRouter()
 const step = ref<1 | 2>(1)
-const cardId = ref(activeCards()[0]?.id ?? 0)
-const fileName = ref('')
+const errors = ref<Record<string, string>>({})
+// 送っている途中は、ボタンを押せないようにする（二重に送らないため）
+const sending = ref(false)
+
+// ---- 選択肢の読み込み（使用中の楽天カード・支出の費目） ----
+const cards = ref<Card[]>([])
+const categories = ref<Category[]>([])
+const cardId = ref(0)
+
+onMounted(async () => {
+  try {
+    const [cardList, categoryList] = await Promise.all([fetchCards(), fetchCategories()])
+    cards.value = cardList.filter((c) => c.company === 'rakuten')
+    categories.value = categoryList.filter((c) => c.kind === 'expense')
+    cardId.value = cards.value[0]?.id ?? 0
+  } catch (e) {
+    errors.value = { form: asApiError(e).message }
+  }
+})
+
+/** サーバーのエラーを、項目ごとのメッセージにする（項目に結び付かないものは form） */
+function toErrors(e: unknown): Record<string, string> {
+  const result: Record<string, string> = {}
+  for (const item of asApiError(e).errors) result[item.field ?? 'form'] ??= item.message
+  return result
+}
+
+// ---- ① 読み込む ----
+const file = ref<File | null>(null)
+const preview = ref<CsvPreview | null>(null)
 const rows = ref<PreviewRow[]>([])
-const skippedCount = 3
-const error = ref('')
 
 function onFileChange(event: Event): void {
   const input = event.target as HTMLInputElement
-  fileName.value = input.files?.[0]?.name ?? ''
+  file.value = input.files?.[0] ?? null
 }
 
-const categoryIdOf = (name: string) => mockDb.categories.find((c) => c.name === name)?.id ?? 0
-
-/** ① 読み込む（API-05 の代わり） */
-function load(): void {
-  const base = today()
-  const sample: [number, string, number, string, string][] = [
-    [-1, 'まるやまスーパー', 4280, '食費', ''],
-    [-1, 'コンビニ青葉', 540, '食費', ''],
-    [-2, 'ETCカード売上', 210, '交通費', '〇〇イリグチ △△リヨウキ'],
-    [-3, 'ひかりドラッグ', 1680, '日用品', ''],
-    [-3, 'はなまる花店', 2200, '', ''],
-    [-4, 'もりの雑貨店', 3300, '', ''],
-  ]
-  rows.value = sample.map(([days, payee, amount, category, memo]) => {
-    const id = category ? categoryIdOf(category) : 0
-    return {
-      date: addDays(base, days),
-      payee,
-      amount,
-      memo,
-      auto_category_id: id,
-      category_id: id,
+async function load(): Promise<void> {
+  if (!file.value) return
+  sending.value = true
+  try {
+    const result = await previewCsv(cardId.value, file.value)
+    preview.value = result
+    rows.value = result.rows.map((r) => ({
+      ...r,
+      auto_category_id: r.category_id ?? 0,
+      category_id: r.category_id ?? 0,
+      // 「このお店は次から自動」は、最初からチェックを入れておく（D-3 SC-04）
       remember: true,
-    }
-  })
-  error.value = ''
-  step.value = 2
+    }))
+    errors.value = {}
+    step.value = 2
+  } catch (e) {
+    errors.value = toErrors(e)
+  } finally {
+    sending.value = false
+  }
 }
 
+// ---- ② 確かめる ----
 const unclassified = computed(() => rows.value.filter((r) => r.category_id === 0).length)
 
-/** ③ 取り込む（API-06 の代わり） */
-function importRows(): void {
+/** 費目を選び直したときだけ「次から自動」を出す */
+const canRemember = (r: PreviewRow) => r.category_id !== 0 && r.category_id !== r.auto_category_id
+
+function cancel(): void {
+  step.value = 1
+  errors.value = {}
+}
+
+// ---- ③ 取り込む ----
+async function importRows(): Promise<void> {
+  const p = preview.value
+  if (!p) return
   if (unclassified.value > 0) {
-    error.value = `未分類の明細が ${unclassified.value} 件あります。費目を選んでください。`
+    errors.value = { rows: `未分類の明細が${unclassified.value}件あります。費目を選んでください` }
     return
   }
-  for (const r of rows.value) {
-    mockDb.transactions.push({
-      id: nextId(mockDb.transactions),
-      date: r.date,
-      kind: 'expense',
-      amount: r.amount,
-      payee: r.payee,
-      account_id: null,
-      card_id: cardId.value,
-      memo: r.memo,
-      source: 'csv',
-      items: [{ category_id: r.category_id, amount: null }],
-    })
-    // 「このお店は次から自動」：同じキーワードのルールがあれば書き換える（D-6 3-4）
-    if (r.category_id !== r.auto_category_id && r.remember) {
-      const rule = mockDb.categoryRules.find((x) => x.keyword === r.payee)
-      if (rule) rule.category_id = r.category_id
-      else
-        mockDb.categoryRules.push({
-          id: nextId(mockDb.categoryRules),
-          keyword: r.payee,
-          category_id: r.category_id,
-        })
-    }
+  sending.value = true
+  try {
+    const result = await importCsv(
+      p.card_id,
+      p.file_name,
+      p.skipped_count,
+      rows.value.map((r) => ({
+        date: r.date,
+        payee: r.payee,
+        amount: r.amount,
+        memo: r.memo,
+        category_id: r.category_id,
+        remember: canRemember(r) && r.remember,
+      })),
+    )
+    // 取り込んだ明細のうち、一番新しい日付の月の収支一覧を開く（ほかの月の CSV でも、取り込んだものが見えるように）
+    const latest = rows.value.reduce((max, r) => (r.date > max ? r.date : max), '')
+    if (latest) filters.month = monthOf(latest)
+    showToast(
+      `${result.imported_count}件を取り込みました` +
+        (result.skipped_count ? `（重複のため ${result.skipped_count}件を飛ばしました）` : ''),
+    )
+    await router.push('/transactions')
+  } catch (e) {
+    errors.value = toErrors(e)
+  } finally {
+    sending.value = false
   }
-  filters.month = monthOf(today())
-  showToast(`${rows.value.length}件を取り込みました`)
-  void router.push('/transactions')
 }
 </script>
 
@@ -110,27 +142,33 @@ function importRows(): void {
     <div class="field">
       <label for="csv-card">カード</label>
       <select id="csv-card" v-model.number="cardId">
-        <option v-for="c in activeCards()" :key="c.id" :value="c.id">{{ c.label }}</option>
+        <option v-if="!cards.length" :value="0" disabled>使用中の楽天カードがありません</option>
+        <option v-for="c in cards" :key="c.id" :value="c.id">{{ c.label }}</option>
       </select>
+      <span v-if="errors.card_id" class="field-error">{{ errors.card_id }}</span>
+      <span v-if="!cards.length" class="sub-text">
+        設定の「口座・カード」で、楽天カードを登録してください。
+      </span>
     </div>
     <div class="field">
       <label for="csv-file">楽天カードの CSV ファイル</label>
       <input id="csv-file" type="file" accept=".csv" @change="onFileChange" />
-      <span class="sub-text"
-        >モックなので、どのファイルを選んでも同じ作り物の明細が表示されます。</span
-      >
+      <span v-if="errors.file" class="field-error">{{ errors.file }}</span>
     </div>
     <div class="form-buttons">
       <span />
-      <button type="button" class="primary" :disabled="!fileName" @click="load">読み込む</button>
+      <button type="button" class="primary" :disabled="!file || !cardId || sending" @click="load">
+        読み込む
+      </button>
     </div>
+    <p v-if="errors.form" class="field-error" role="alert">{{ errors.form }}</p>
   </section>
 
   <section v-else class="card">
     <h2 class="step-title">② 内容を確認する</h2>
     <p class="counts">
       新しい明細 <strong>{{ rows.length }}件</strong>
-      <span class="sub-text">／ 重複のため飛ばす {{ skippedCount }}件</span>
+      <span class="sub-text">／ 重複のため飛ばす {{ preview?.skipped_count ?? 0 }}件</span>
     </p>
 
     <ul class="preview">
@@ -146,18 +184,22 @@ function importRows(): void {
           :aria-label="`${r.payee}の費目`"
         >
           <option :value="0">未分類</option>
-          <option v-for="c in expenseCategories()" :key="c.id" :value="c.id">{{ c.name }}</option>
+          <option v-for="c in categories" :key="c.id" :value="c.id">{{ c.name }}</option>
         </select>
-        <label v-if="r.category_id !== 0 && r.category_id !== r.auto_category_id" class="remember">
+        <label v-if="canRemember(r)" class="remember">
           <input v-model="r.remember" type="checkbox" /> このお店は次から自動でこの費目にする
         </label>
       </li>
     </ul>
 
-    <p v-if="error" class="field-error">{{ error }}</p>
+    <p v-if="errors.rows" class="field-error" role="alert">{{ errors.rows }}</p>
+    <p v-if="errors.items" class="field-error" role="alert">{{ errors.items }}</p>
+    <p v-if="errors.form" class="field-error" role="alert">{{ errors.form }}</p>
     <div class="form-buttons">
-      <button type="button" @click="step = 1">やめる</button>
-      <button type="button" class="primary" @click="importRows">取り込む</button>
+      <button type="button" :disabled="sending" @click="cancel">やめる</button>
+      <button type="button" class="primary" :disabled="sending || !rows.length" @click="importRows">
+        取り込む
+      </button>
     </div>
   </section>
 </template>
