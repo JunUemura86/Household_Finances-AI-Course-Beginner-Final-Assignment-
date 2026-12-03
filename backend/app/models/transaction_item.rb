@@ -1,5 +1,5 @@
 # T-11 収支の費目（1件の収支に費目を複数付ける）
-# 費目ごとの金額の分け方（均等に分ける・最初の費目は残り）は、段階5（収支の API）で作る
+# 費目ごとの金額の分け方と、費目の入力チェックは、収支の側（Transaction）で行う
 class TransactionItem < ApplicationRecord
   # 「transaction」は Rails がすでに使っている名前なので、parent_transaction という名前にする
   belongs_to :parent_transaction, class_name: "Transaction", foreign_key: :transaction_id,

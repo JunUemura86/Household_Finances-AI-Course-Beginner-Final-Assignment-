@@ -35,11 +35,22 @@ ja:
         not_applicable: "は変動金利・元利均等のときだけ使えます"
         not_pdf: "はPDFを選んでください"
         too_large: "は%{count}MBまでにしてください"
+        inactive: "は、消したものを選べません"
+        csv_locked: "は、CSV から取り込んだ収支では直せません"
       models:
         transaction:
           attributes:
             base:
               account_xor_card: "口座かカードのどちらか一方を選んでください"
+            # 費目（items）は項目名を付けずに、この文だけを出す（D-4 4-3）
+            items:
+              required: "費目を選んでください"
+              duplicated: "同じ費目が重なっています"
+              invalid_amount: "費目の金額は整数で入力してください"
+              kind_mismatch: "%{kind}の費目を選んでください"
+              mixed_amounts: "2つ目以降の費目は、金額をすべて入れるか、すべて空にしてください"
+              over_amount: "費目の金額の合計が、金額を超えています"
+              inactive: "消した費目は選べません"
         insurance:
           attributes:
             base:
@@ -114,6 +125,12 @@ ja:
         csv_import: "取り込み履歴"
         recurring: "固定費"
         transaction_items: "費目"
+        # 費目のメッセージは文だけを出すので、項目名は空にする
+        items: ""
+        # 「〇〇の費目を選んでください」に入れる言葉
+        kind_labels:
+          income: "収入"
+          expense: "支出"
       csv_import:
         card: "カード"
         file_name: "ファイル名"

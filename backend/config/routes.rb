@@ -10,6 +10,9 @@ Rails.application.routes.draw do
     # ログイン（API-14〜16）。ログインしている状態は1つだけなので、番号の付かない形（resource）にする
     resource :session, only: %i[show create destroy]
 
+    # 収支（API-01〜04）
+    resources :transactions, only: %i[index create update destroy]
+
     # 名義・口座・カード（API-21〜29）。1件を見る API（show）は画面が使わないので作らない
     resources :members, only: %i[index]
     resources :accounts, only: %i[index create update destroy]
