@@ -10,6 +10,11 @@ Rails.application.routes.draw do
     # ログイン（API-14〜16）。ログインしている状態は1つだけなので、番号の付かない形（resource）にする
     resource :session, only: %i[show create destroy]
 
+    # 口座・カード（API-21〜29）。1件を見る API（show）は画面が使わないので作らない
+    resources :members, only: %i[index]
+    resources :accounts, only: %i[index create update destroy]
+    resources :cards, only: %i[index create update destroy]
+
     # 上のどれにも当たらない /api/ の住所は 404（D-4 1-5）
     match "*path", to: "errors#not_found", via: :all
   end

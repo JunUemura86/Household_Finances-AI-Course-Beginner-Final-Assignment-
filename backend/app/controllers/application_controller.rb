@@ -1,6 +1,7 @@
 # すべての窓口の土台
 # - ログインしていなければ 401 を返す（D-4 3-1）
 # - 作る・直す・消す（POST・PATCH・PUT・DELETE）ときは、なりすまし防止の合言葉（CSRF トークン）を確かめる（D-4 1-4）
+# - 見つからないときは 404、入力の間違いは 422 を、日本語のメッセージで返す（D-4 1-5）
 class ApplicationController < ActionController::API
   include ActionController::Cookies
   include ActionController::RequestForgeryProtection
@@ -13,10 +14,22 @@ class ApplicationController < ActionController::API
   self.forgery_protection_origin_check = true
   before_action :require_login
 
+  # 送られた JSON を、Rails が自動で「もの」の名前で包み直さないようにする。
+  # 窓口では、受け取ってよい項目を params.permit で1つずつ選ぶ
+  wrap_parameters false
+
   # 合言葉が合わないのは、ほとんどがログインの期限切れか、別のタブでのログアウト。
   # ログインしていないときと同じく 401 にして、ログイン画面に移ってもらう
   rescue_from ActionController::InvalidAuthenticityToken do
     render_unauthorized
+  end
+
+  rescue_from ActiveRecord::RecordNotFound do
+    render json: { errors: [ { message: "見つかりません" } ] }, status: :not_found
+  end
+
+  rescue_from ActiveRecord::RecordInvalid do |error|
+    render_record_errors(error.record)
   end
 
   private
@@ -31,5 +44,22 @@ class ApplicationController < ActionController::API
 
   def render_unauthorized
     render json: { errors: [ { message: "ログインしてください" } ] }, status: :unauthorized
+  end
+
+  # 入力の間違い（422）を、項目ごとの日本語のメッセージで返す（D-4 1-5）
+  # 例：{ "errors": [ { "field": "bank_name", "message": "銀行名を入力してください" } ] }
+  # field は JSON の項目名にそろえる（名義なら member ではなく member_id）。項目に結び付かないものは field を付けない
+  def render_record_errors(record)
+    errors = record.errors.map do |error|
+      item = { message: error.full_message }
+      item[:field] = json_field_name(record, error.attribute) unless error.attribute == :base
+      item
+    end
+    render json: { errors: }, status: :unprocessable_content
+  end
+
+  def json_field_name(record, attribute)
+    association = record.class.reflect_on_association(attribute)
+    association&.belongs_to? ? association.foreign_key.to_s : attribute.to_s
   end
 end
