@@ -98,7 +98,16 @@ function onSaved(): void {
 }
 
 const shortDate = (date: string) => `${Number(date.slice(5, 7))}/${Number(date.slice(8))}`
-const categoryText = (t: TransactionRecord) => t.items.map((i) => i.category_name).join('・')
+/**
+ * 費目の表示。費目が2つ以上なら、サーバーが計算した費目ごとの金額も出す（内訳）
+ * 例：「食費 2,500円・日用品 2,500円」
+ */
+const categoryText = (t: TransactionRecord) =>
+  t.items
+    .map((i) =>
+      t.items.length > 1 ? `${i.category_name} ${formatYen(i.computed_amount)}` : i.category_name,
+    )
+    .join('・')
 </script>
 
 <template>
