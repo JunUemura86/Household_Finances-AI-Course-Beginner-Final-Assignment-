@@ -176,7 +176,7 @@ async function removeCard(): Promise<void> {
   <template v-else>
     <section class="section">
       <h2 class="section-title">口座</h2>
-      <ul class="list">
+      <ul v-if="accounts.length" class="list">
         <li v-for="a in accounts" :key="a.id">
           <button type="button" class="list-row" @click="openAccount(a.id)">
             <span>{{ a.bank_name }} {{ a.label }}</span>
@@ -184,12 +184,13 @@ async function removeCard(): Promise<void> {
           </button>
         </li>
       </ul>
+      <p v-else class="sub-text">まだ口座はありません。「＋ 口座を追加」から登録してください。</p>
       <button type="button" class="add-row" @click="openAccount(null)">＋ 口座を追加</button>
     </section>
 
     <section class="section">
       <h2 class="section-title">カード</h2>
-      <ul class="list">
+      <ul v-if="cards.length" class="list">
         <li v-for="c in cards" :key="c.id">
           <button type="button" class="list-row" @click="openCard(c.id)">
             <span class="row-main">
@@ -200,6 +201,9 @@ async function removeCard(): Promise<void> {
           </button>
         </li>
       </ul>
+      <p v-else class="sub-text">
+        まだカードはありません。「＋ カードを追加」から登録してください。
+      </p>
       <button type="button" class="add-row" @click="openCard(null)">＋ カードを追加</button>
     </section>
 
