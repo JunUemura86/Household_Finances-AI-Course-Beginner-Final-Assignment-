@@ -18,7 +18,8 @@ import {
 } from '@/api/transactions'
 import { sourceLabels } from '@/types/codes'
 import type { Category } from '@/types/models'
-import { formatYen } from '@/utils/format'
+import { monthOf } from '@/utils/date'
+import { formatMonth, formatYen } from '@/utils/format'
 import TransactionFormDialog from './TransactionFormDialog.vue'
 
 const categoryId = ref(0)
@@ -149,9 +150,17 @@ async function deleteSelected(): Promise<void> {
   }
 }
 
-/** 保存・削除したら、閉じて一覧を読み込み直す */
-function onSaved(): void {
+/**
+ * 保存・削除したら、閉じて一覧を読み込み直す。
+ * 保存した収支が、いま見ている月と違う月なら、その月に切り替える（保存したものが見えるように）
+ */
+function onSaved(date: string | null): void {
   dialogOpen.value = false
+  if (date && monthOf(date) !== filters.month) {
+    filters.month = monthOf(date) // 月が変わると、一覧は自動で読み込み直す
+    showToast(`保存しました（${formatMonth(filters.month)}の一覧に切り替えました）`)
+    return
+  }
   void load()
 }
 
