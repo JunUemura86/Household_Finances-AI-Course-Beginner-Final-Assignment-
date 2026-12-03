@@ -1,6 +1,7 @@
 # T-02 口座
 class Account < ApplicationRecord
   include Hideable
+  include Sortable
 
   belongs_to :member
   has_many :cards, foreign_key: :debit_account_id
@@ -20,13 +21,4 @@ class Account < ApplicationRecord
   validates :label, presence: true, length: { maximum: 255 }
   validates :is_active, inclusion: { in: [ true, false ] }
   validates :sort_order, presence: true, numericality: { only_integer: true }
-
-  # 新しく作るときは、並び順を一番うしろにする
-  before_validation :set_last_sort_order, on: :create
-
-  private
-
-  def set_last_sort_order
-    self.sort_order ||= (Account.maximum(:sort_order) || 0) + 1
-  end
 end

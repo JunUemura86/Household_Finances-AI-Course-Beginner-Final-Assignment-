@@ -32,6 +32,12 @@ class ApplicationController < ActionController::API
     render_record_errors(error.record)
   end
 
+  # 並び替えで送られてきた番号が、今の一覧とそろっていない（別のタブで追加・削除した直後など）
+  rescue_from Sortable::OrderMismatch do
+    render json: { errors: [ { message: "並び順を保存できませんでした。画面を読み込み直してから、もう一度お試しください" } ] },
+           status: :unprocessable_content
+  end
+
   private
 
   def logged_in?
