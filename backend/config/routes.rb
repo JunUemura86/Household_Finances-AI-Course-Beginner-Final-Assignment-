@@ -13,6 +13,11 @@ Rails.application.routes.draw do
     # 収支（API-01〜04）
     resources :transactions, only: %i[index create update destroy]
 
+    # CSV 取り込み（API-05・06）。① 読み込む（保存しない）は /preview
+    resources :csv_imports, only: %i[create] do
+      post :preview, on: :collection
+    end
+
     # 名義・口座・カード（API-21〜29）。1件を見る API（show）は画面が使わないので作らない
     resources :members, only: %i[index]
     resources :accounts, only: %i[index create update destroy]

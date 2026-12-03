@@ -1,5 +1,5 @@
 // サーバーの API を呼ぶ共通の部品（D-4 1、D-7 1-3）
-// - 住所の頭に /api を付け、JSON でやり取りする（D-4 1-1・1-2）
+// - 住所の頭に /api を付け、JSON でやり取りする（D-4 1-1・1-2）。ファイルは FormData で送る（D-4 4-4）
 // - 作る・直す・消すときは、なりすまし防止の合言葉（CSRF トークン）を付ける（D-4 1-4）
 // - 401 が返ってきたら、ログイン画面に移る（D-4 1-5）
 // - うまくいかなかったときは ApiError を投げる。画面はその中の日本語のメッセージを表示する
@@ -83,7 +83,9 @@ export async function apiRequest<T>(
   options: RequestOptions = {},
 ): Promise<T> {
   const headers: Record<string, string> = { Accept: 'application/json' }
-  if (body !== undefined) headers['Content-Type'] = 'application/json'
+  // ファイルを送るとき（FormData）は、送り方（multipart）と区切りの印をブラウザに任せる
+  const isForm = body instanceof FormData
+  if (body !== undefined && !isForm) headers['Content-Type'] = 'application/json'
   if (method !== 'GET') headers['X-CSRF-Token'] = csrfToken
 
   let response: Response
@@ -91,7 +93,7 @@ export async function apiRequest<T>(
     response = await fetch(`/api${path}`, {
       method,
       headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: body === undefined ? undefined : isForm ? body : JSON.stringify(body),
       // 入館証（Cookie）を一緒に送る
       credentials: 'same-origin',
     })
