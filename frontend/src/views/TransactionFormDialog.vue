@@ -1,21 +1,29 @@
 <script setup lang="ts">
-// SC-03 収支の入力・編集（一覧の上に重ねて表示）（F-04、F-06、F-33）
-import { computed, reactive, ref, watch } from 'vue'
+// SC-03 収支の入力・編集（一覧の上に重ねて表示）（F-04、F-06、F-33、D-4 4-3）
+// 入力の確かめはサーバーが行い、間違いは項目の横に出す（D-4 1-5）
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import BaseDialog from '@/components/BaseDialog.vue'
 import { confirmDialog } from '@/components/useConfirm'
 import { showToast } from '@/components/useToast'
-import { mockDb, nextId } from '@/mock/data'
-import { activeAccounts, activeCards } from '@/mock/api'
+import { asApiError } from '@/api/client'
+import { fetchAccounts, fetchCards, fetchCategories } from '@/api/settings'
+import {
+  createTransaction,
+  deleteTransaction,
+  updateTransaction,
+  type TransactionInput,
+  type TransactionRecord,
+} from '@/api/transactions'
 import type { Kind } from '@/types/codes'
-import type { Transaction } from '@/types/models'
+import type { Account, Card, Category } from '@/types/models'
 import { today } from '@/utils/date'
 import { formatYen } from '@/utils/format'
 import { preventImeEnter } from '@/utils/ime'
 import { parseInteger } from '@/utils/number'
 import { vHalfWidthNumber } from '@/components/halfWidthNumber'
 
-const props = defineProps<{ transaction: Transaction | null }>()
-const emit = defineEmits<{ close: [] }>()
+const props = defineProps<{ transaction: TransactionRecord | null }>()
+const emit = defineEmits<{ close: []; saved: [] }>()
 
 const isNew = props.transaction === null
 // CSV から取り込んだ収支は、費目とメモだけ直せる（D-6 3-6）
@@ -41,12 +49,55 @@ const form = reactive({
 })
 const errors = ref<Record<string, string>>({})
 
-// 使用中の費目だけを出す。ただし、この収支にすでに付いている費目は出す
-const categoryOptions = computed(() =>
-  mockDb.categories.filter(
-    (c) => c.kind === form.kind && (c.is_active || form.items.some((i) => i.category_id === c.id)),
-  ),
-)
+// ---- 選択肢の読み込み（段階4の設定の API） ----
+const categories = ref<Category[]>([])
+const accounts = ref<Account[]>([])
+const cards = ref<Card[]>([])
+const loading = ref(true)
+
+onMounted(async () => {
+  try {
+    ;[categories.value, accounts.value, cards.value] = await Promise.all([
+      fetchCategories(),
+      fetchAccounts(),
+      fetchCards(),
+    ])
+  } catch (e) {
+    errors.value = { form: asApiError(e).message }
+  } finally {
+    loading.value = false
+  }
+})
+
+// 使用中の費目を出す。この収支にすでに付いている費目は、消した（非表示の）ものでも出す
+const categoryOptions = computed(() => {
+  const options: { id: number; name: string; kind: Kind }[] = categories.value.filter(
+    (c) => c.kind === form.kind,
+  )
+  for (const item of t?.items ?? []) {
+    if (t?.kind === form.kind && !options.some((c) => c.id === item.category_id)) {
+      options.push({ id: item.category_id, name: item.category_name, kind: form.kind })
+    }
+  }
+  return options
+})
+
+// 支払いの選択肢。この収支の口座・カードを消していても、そのまま選べるように出す
+const accountOptions = computed(() => {
+  const options = accounts.value.map((a) => ({ id: a.id, label: `${a.bank_name} ${a.label}` }))
+  if (t?.account_id && !options.some((a) => a.id === t.account_id)) {
+    options.push({ id: t.account_id, label: t.payment_label })
+  }
+  return options
+})
+
+const cardOptions = computed(() => {
+  const options = cards.value.map((c) => ({ id: c.id, label: c.label }))
+  if (t?.card_id && !options.some((c) => c.id === t.card_id)) {
+    options.push({ id: t.card_id, label: t.payment_label })
+  }
+  return options
+})
 
 // 収入・支出を切り替えたら、合わない費目は選び直してもらう
 watch(
@@ -64,7 +115,10 @@ const toInt = parseInteger
 const amount = computed(() => toInt(form.amountText))
 const restFixed = computed(() => form.items.slice(1).some((i) => i.amountText.trim() !== ''))
 
-/** 最初の費目の横に出す説明（T-11 のルール） */
+/**
+ * 最初の費目の横に出す説明（T-11 のルール）。入力しながら変わる目安なので画面で計算する。
+ * 保存したあとに一覧に出る金額は、サーバーが計算したもの
+ */
 const firstItemNote = computed(() => {
   if (form.items.length < 2 || amount.value === null) return ''
   if (!restFixed.value) {
@@ -83,67 +137,69 @@ function removeItem(index: number): void {
   form.items.splice(index, 1)
 }
 
-/** 入力の間違いを確かめる（D-4 4-3 の 422 と同じ決まり） */
-function validate(): boolean {
-  const e: Record<string, string> = {}
-  if (!form.date) e.date = '日付を入力してください'
-  if (amount.value === null) e.amount = '金額を数字で入力してください'
-  if (!form.payment) e.payment = '支払いを1つ選んでください'
-  if (form.items.some((i) => i.category_id === 0)) e.items = '費目を選んでください'
-  const ids = form.items.map((i) => i.category_id).filter((id) => id !== 0)
-  if (new Set(ids).size !== ids.length) e.items = '同じ費目が重なっています'
-  const rest = form.items.slice(1)
-  const filled = rest.filter((i) => i.amountText.trim() !== '')
-  if (filled.length > 0 && filled.length !== rest.length) {
-    e.items = '2つ目以降の費目は、金額をすべて入れるか、すべて空にしてください'
-  } else if (filled.some((i) => toInt(i.amountText) === null)) {
-    e.items = '費目の金額は数字で入力してください'
-  } else if (filled.length > 0 && amount.value !== null) {
-    const restSum = filled.reduce((s, i) => s + (toInt(i.amountText) ?? 0), 0)
-    if (restSum > amount.value) e.items = '費目の金額の合計が、金額を超えています'
-  }
-  errors.value = e
-  return Object.keys(e).length === 0
+/**
+ * 入力された金額を送る形にする。数として読めればその数、空なら null、
+ * 読めなければ文字のまま送り、サーバーに「数字で入力してください」と返してもらう
+ */
+function amountValue(text: string): number | string | null {
+  return toInt(text) ?? (text.trim() || null)
 }
 
-function save(): void {
-  if (!validate()) return
+function toInput(): TransactionInput {
   const [type, id] = form.payment.split(':')
-  const data: Omit<Transaction, 'id'> = {
+  return {
     date: form.date,
     kind: form.kind,
-    amount: amount.value as number,
+    amount: amountValue(form.amountText),
     payee: form.payee.trim(),
     account_id: type === 'account' ? Number(id) : null,
     card_id: type === 'card' ? Number(id) : null,
     memo: form.memo.trim(),
-    source: props.transaction?.source ?? 'manual',
+    // 費目を選んでいない行も送り、サーバーに「費目を選んでください」と返してもらう
     items: form.items.map((item, index) => ({
       category_id: item.category_id,
-      amount: index === 0 ? null : toInt(item.amountText),
+      amount: index === 0 ? null : amountValue(item.amountText),
     })),
   }
-  const target = mockDb.transactions.find((x) => x.id === props.transaction?.id)
-  if (target) {
-    Object.assign(target, data)
-  } else {
-    mockDb.transactions.push({ id: nextId(mockDb.transactions), ...data })
+}
+
+// サーバーの項目名を、画面の欄に合わせる（口座・カードは「支払い」の欄にまとめて出す）
+const fieldOfScreen: Record<string, string> = { account_id: 'payment', card_id: 'payment' }
+
+// 保存・削除の途中は、ボタンを押せないようにする（二重に保存しないため）
+const sending = ref(false)
+
+async function send(action: () => Promise<unknown>, doneMessage: string): Promise<void> {
+  sending.value = true
+  try {
+    await action()
+    showToast(doneMessage)
+    emit('saved')
+  } catch (e) {
+    const error = asApiError(e)
+    const result: Record<string, string> = {}
+    for (const item of error.errors) {
+      const key = item.field ? (fieldOfScreen[item.field] ?? item.field) : 'form'
+      result[key] ??= item.message
+    }
+    errors.value = result
+  } finally {
+    sending.value = false
   }
-  showToast('保存しました')
-  emit('close')
+}
+
+function save(): void {
+  const input = toInput()
+  void send(() => (t ? updateTransaction(t.id, input) : createTransaction(input)), '保存しました')
 }
 
 async function remove(): Promise<void> {
-  if (!props.transaction) return
+  if (!t) return
   const ok = await confirmDialog('この収支を消しますか？\n消すと元に戻せません。', {
     okLabel: '消す',
     danger: true,
   })
-  if (!ok) return
-  const index = mockDb.transactions.findIndex((x) => x.id === props.transaction?.id)
-  if (index >= 0) mockDb.transactions.splice(index, 1)
-  showToast('消しました')
-  emit('close')
+  if (ok) await send(() => deleteTransaction(t.id), '消しました')
 }
 </script>
 
@@ -162,6 +218,7 @@ async function remove(): Promise<void> {
             <input v-model="form.kind" type="radio" value="income" :disabled="isCsv" /> 収入
           </label>
         </div>
+        <span v-if="errors.kind" class="field-error">{{ errors.kind }}</span>
       </div>
 
       <div class="field">
@@ -189,12 +246,12 @@ async function remove(): Promise<void> {
         <select id="tx-payment" v-model="form.payment" :disabled="isCsv">
           <option value="" disabled>口座・カードから選ぶ</option>
           <optgroup label="口座">
-            <option v-for="a in activeAccounts()" :key="a.id" :value="`account:${a.id}`">
-              {{ a.bank_name }} {{ a.label }}
+            <option v-for="a in accountOptions" :key="a.id" :value="`account:${a.id}`">
+              {{ a.label }}
             </option>
           </optgroup>
           <optgroup label="カード">
-            <option v-for="c in activeCards()" :key="c.id" :value="`card:${c.id}`">
+            <option v-for="c in cardOptions" :key="c.id" :value="`card:${c.id}`">
               {{ c.label }}
             </option>
           </optgroup>
@@ -205,6 +262,7 @@ async function remove(): Promise<void> {
       <div class="field">
         <label for="tx-payee">{{ form.kind === 'income' ? '入金元' : '支出先' }}</label>
         <input id="tx-payee" v-model="form.payee" type="text" :disabled="isCsv" />
+        <span v-if="errors.payee" class="field-error">{{ errors.payee }}</span>
       </div>
 
       <div class="field">
@@ -244,12 +302,16 @@ async function remove(): Promise<void> {
       <div class="field">
         <label for="tx-memo">メモ</label>
         <input id="tx-memo" v-model="form.memo" type="text" />
+        <span v-if="errors.memo" class="field-error">{{ errors.memo }}</span>
       </div>
 
+      <p v-if="errors.form" class="field-error" role="alert">{{ errors.form }}</p>
       <div class="form-buttons">
-        <button v-if="!isNew" type="button" class="danger" @click="remove">削除</button>
+        <button v-if="!isNew" type="button" class="danger" :disabled="sending" @click="remove">
+          削除
+        </button>
         <span v-else />
-        <button type="submit" class="primary">保存</button>
+        <button type="submit" class="primary" :disabled="sending || loading">保存</button>
       </div>
     </form>
   </BaseDialog>

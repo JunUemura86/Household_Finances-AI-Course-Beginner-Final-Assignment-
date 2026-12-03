@@ -72,9 +72,10 @@ class Api::TransactionsController < ApplicationController
       { category_id: item.category_id, category_name: item.category.name,
         amount: item.amount, computed_amount: }
     end
-    transaction.as_json(only: %i[id date kind amount payee account_id card_id source])
-               .merge(payment_label: transaction.payment_label, member_id: transaction.member_id,
-                      memo: transaction.memo.to_s, items:)
+    # 支出先・メモは、空なら null ではなく空の文字で返す（画面で扱いやすくするため）
+    transaction.as_json(only: %i[id date kind amount account_id card_id source])
+               .merge(payee: transaction.payee.to_s, payment_label: transaction.payment_label,
+                      member_id: transaction.member_id, memo: transaction.memo.to_s, items:)
   end
 
   def render_param_error(field, message)

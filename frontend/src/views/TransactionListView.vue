@@ -1,14 +1,17 @@
 <script setup lang="ts">
 // SC-02 収支一覧（F-05、F-06、F-31）
-// 絞り込み・並べ替え・支出先の合計は、受け取ったその月の収支から画面で計算する（D-4 2-1）
-import { computed, ref } from 'vue'
+// その月の収支をサーバー（API-01）から受け取り、
+// 絞り込み・並べ替え・支出先の合計は、受け取った中で画面が計算する（D-4 2-1）
+import { computed, onMounted, ref, watch } from 'vue'
 import KakeiboTabs from '@/components/KakeiboTabs.vue'
 import MemberSwitch from '@/components/MemberSwitch.vue'
 import MonthSwitcher from '@/components/MonthSwitcher.vue'
 import { filters } from '@/components/useFilters'
-import { activeCategories, computeItems, paymentLabel, transactionsOf } from '@/mock/api'
+import { asApiError } from '@/api/client'
+import { fetchCategories } from '@/api/settings'
+import { fetchTransactions, type TransactionRecord } from '@/api/transactions'
 import { sourceLabels } from '@/types/codes'
-import type { Transaction } from '@/types/models'
+import type { Category } from '@/types/models'
 import { formatYen } from '@/utils/format'
 import TransactionFormDialog from './TransactionFormDialog.vue'
 
@@ -16,17 +19,53 @@ const categoryId = ref(0)
 const payeeQuery = ref('')
 const sortKey = ref<'date' | 'amount' | 'payee'>('date')
 
+// ---- 読み込み ----
+const transactions = ref<TransactionRecord[]>([])
+const categories = ref<Category[]>([])
+const loading = ref(true)
+const loadError = ref('')
+
+// 月・名義を続けて切り替えたときに、古い返事で上書きしないよう、何回目の読み込みかを覚える
+let loadCount = 0
+
+async function load(): Promise<void> {
+  const count = ++loadCount
+  loading.value = true
+  try {
+    const list = await fetchTransactions(filters.month, filters.memberId)
+    if (count !== loadCount) return
+    transactions.value = list
+    loadError.value = ''
+  } catch (e) {
+    if (count === loadCount) loadError.value = asApiError(e).message
+  } finally {
+    if (count === loadCount) loading.value = false
+  }
+}
+
+watch(() => [filters.month, filters.memberId], load, { immediate: true })
+
+// 費目の絞り込みの選択肢（使用中の費目）
+onMounted(async () => {
+  try {
+    categories.value = await fetchCategories()
+  } catch {
+    // 読み込めなくても一覧は使える（絞り込みが「すべて」だけになる）
+  }
+})
+
 const rows = computed(() => {
   const query = payeeQuery.value.trim()
-  const list = transactionsOf(filters.month, filters.memberId).filter(
+  const list = transactions.value.filter(
     (t) =>
       (categoryId.value === 0 || t.items.some((i) => i.category_id === categoryId.value)) &&
       (query === '' || t.payee.includes(query)),
   )
   const sorters = {
-    date: (a: Transaction, b: Transaction) => b.date.localeCompare(a.date) || b.id - a.id,
-    amount: (a: Transaction, b: Transaction) => b.amount - a.amount,
-    payee: (a: Transaction, b: Transaction) => a.payee.localeCompare(b.payee, 'ja'),
+    date: (a: TransactionRecord, b: TransactionRecord) =>
+      b.date.localeCompare(a.date) || b.id - a.id,
+    amount: (a: TransactionRecord, b: TransactionRecord) => b.amount - a.amount,
+    payee: (a: TransactionRecord, b: TransactionRecord) => a.payee.localeCompare(b.payee, 'ja'),
   }
   return [...list].sort(sorters[sortKey.value])
 })
@@ -40,23 +79,26 @@ const payeeTotal = computed(() => {
 
 // 一覧の上に重ねる入力・編集の枠（SC-03）
 const dialogOpen = ref(false)
-const editing = ref<Transaction | null>(null)
+const editing = ref<TransactionRecord | null>(null)
 
 function openNew(): void {
   editing.value = null
   dialogOpen.value = true
 }
 
-function openEdit(t: Transaction): void {
+function openEdit(t: TransactionRecord): void {
   editing.value = t
   dialogOpen.value = true
 }
 
+/** 保存・削除したら、閉じて一覧を読み込み直す */
+function onSaved(): void {
+  dialogOpen.value = false
+  void load()
+}
+
 const shortDate = (date: string) => `${Number(date.slice(5, 7))}/${Number(date.slice(8))}`
-const categoryText = (t: Transaction) =>
-  computeItems(t)
-    .map((i) => i.category_name)
-    .join('・')
+const categoryText = (t: TransactionRecord) => t.items.map((i) => i.category_name).join('・')
 </script>
 
 <template>
@@ -69,7 +111,7 @@ const categoryText = (t: Transaction) =>
     <MemberSwitch />
     <select v-model.number="categoryId" aria-label="費目で絞り込む">
       <option :value="0">費目：すべて</option>
-      <option v-for="c in activeCategories()" :key="c.id" :value="c.id">{{ c.name }}</option>
+      <option v-for="c in categories" :key="c.id" :value="c.id">{{ c.name }}</option>
     </select>
     <input
       v-model="payeeQuery"
@@ -93,7 +135,9 @@ const categoryText = (t: Transaction) =>
     }}件）
   </div>
 
-  <ul v-if="rows.length" class="list">
+  <p v-if="loading && !transactions.length" class="sub-text">読み込み中…</p>
+  <p v-else-if="loadError" class="field-error" role="alert">{{ loadError }}</p>
+  <ul v-else-if="rows.length" class="list">
     <li v-for="t in rows" :key="t.id">
       <button type="button" class="list-row" @click="openEdit(t)">
         <span class="row-main">
@@ -102,7 +146,7 @@ const categoryText = (t: Transaction) =>
             <span class="payee">{{ t.payee || '（支出先なし）' }}</span>
             <span v-if="t.source !== 'manual'" class="badge">{{ sourceLabels[t.source] }}</span>
           </span>
-          <span class="sub-text">{{ categoryText(t) }} ・ {{ paymentLabel(t) }}</span>
+          <span class="sub-text">{{ categoryText(t) }} ・ {{ t.payment_label }}</span>
         </span>
         <span
           class="amount"
@@ -127,7 +171,12 @@ const categoryText = (t: Transaction) =>
 
   <button type="button" class="fab" aria-label="収支を追加" @click="openNew">＋</button>
 
-  <TransactionFormDialog v-if="dialogOpen" :transaction="editing" @close="dialogOpen = false" />
+  <TransactionFormDialog
+    v-if="dialogOpen"
+    :transaction="editing"
+    @close="dialogOpen = false"
+    @saved="onSaved"
+  />
 </template>
 
 <style scoped>
