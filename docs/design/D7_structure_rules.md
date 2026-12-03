@@ -248,6 +248,8 @@ frontend/
 | `MAIL_ENABLED` | お知らせメールを送るか。自宅では `true`、AWS では `false`（送らずにログに残す：D-9 3-5） | 動かす場所ごとの値 |
 
 - パスワードのハッシュは、パスワードを打ち込むと作ってくれる小さな手順を用意し、README に使い方を書く。パスワードそのものは、どこにも保存しない
+  - 手順：`docker compose exec app bin/rails app:password_hash`（`backend/lib/tasks/app.rake`）。打った文字は画面に出さない
+  - ハッシュには `$` が入る。Docker は `.env` の `$` を別の値に読み替えるので、`APP_PASSWORD_HASH='…'` のように `'…'` で囲んで書く。手順が出す1行は、最初からこの形にする
 - Rails の「暗号化した設定ファイル（credentials）」は使わない。D-2 で `.env` に決めていて、秘密の値の置き場所を1つにまとめたいため
 
 ## 用語の説明
@@ -281,3 +283,4 @@ frontend/
 | 2026-12-01 | TypeScript を 6.0 系に決めた（3-1）。1-3 に utils/・mock/ を追加し、1-4 に開発用サーバーの入口（8081 番）を追記 | 画面モックを作り始めたときに確かめた結果。typescript-eslint が TypeScript 7 に対応していなかったため。8080 がほかのアプリと重なったため |
 | 2026-12-02 | 1-2 に frontend_controller.rb・Dockerfile・.gitignore・.ruby-version を追加。1-4 に画面の入り口を返さない住所を追記。1-5 に log/・tmp/・master.key と、.gitignore の分け方を追記 | 本番のアプリの段階1（Issue #9）で Rails の土台を作り、実際の形が決まったため |
 | 2026-12-03 | 2-2 に、Rails がすでに使っている名前と重なるときの呼び名の決まりを追加 | 本番のアプリの段階2（Issue #11）で、transaction・recurring・reduce が Rails の名前と重なったため |
+| 2026-12-03 | 3-2 に、パスワードのハッシュを作る手順の名前と、.env に '…' で囲んで書く理由を追記 | 本番のアプリの段階3（Issue #13）で手順を作り、Docker が $ を読み替えると分かったため |

@@ -121,11 +121,18 @@ cd ..
 
 # 3. Rails と MySQL を起動する（-d は裏で動かし続ける指定）
 docker compose up -d --build
+
+# 4. ログインのパスワードを決める（最初の1回と、パスワードを変えるとき）
+docker compose exec app bin/rails app:password_hash
+#    → 表示された APP_PASSWORD_HASH='…' の1行を .env に書き、もう一度起動する
+docker compose up -d
 ```
 
 - PC では http://localhost:3000 を開く
 - スマホでは、同じ Wi-Fi から `http://（Mac の名前）.local:3000` を開く
   - Mac の名前は、ターミナルで `scutil --get LocalHostName` と打つと分かります
+- 手順 4 で打ったパスワードは、画面に表示されず、どこにも保存されません。`.env` に入るのは、元に戻せない形（ハッシュ）だけです
+- パスワードを5回続けて間違えると、5分間ログインできなくなります
 - 止めるときは `docker compose stop`。データベースの中身は消えません
 - PC を起動すると、Docker と一緒にアプリも自動で起動します（Docker Desktop の「ログイン時に起動」をオンにしておく）
 
