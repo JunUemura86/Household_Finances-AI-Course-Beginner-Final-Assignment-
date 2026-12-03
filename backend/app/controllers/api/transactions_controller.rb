@@ -3,6 +3,7 @@
 # - API-02 POST   /api/transactions      収支を1件作る（費目は複数送れる）
 # - API-03 PATCH  /api/transactions/:id  収支を1件直す
 # - API-04 DELETE /api/transactions/:id  収支を1件消す
+# - API-66 POST   /api/transactions/bulk_destroy  選んだ収支をまとめて消す（{ "ids": [12, 15] }）
 # 費目ごとの金額の計算と入力チェックは、モデル（Transaction）で行う
 class Api::TransactionsController < ApplicationController
   MONTH_FORMAT = /\A\d{4}-(0[1-9]|1[0-2])\z/
@@ -42,6 +43,15 @@ class Api::TransactionsController < ApplicationController
   def destroy
     Transaction.find(params[:id]).destroy!
     head :no_content
+  end
+
+  # 全部消えるか、全部残るかのどちらか。別のタブで先に消していた番号は飛ばす。返事は消した件数
+  def bulk_destroy
+    ids = Array(params[:ids]).filter_map { |id| Integer(id.to_s, exception: false) }
+    return render_param_error("ids", "消す収支を選んでください") if ids.empty?
+
+    deleted = Transaction.transaction { Transaction.where(id: ids).lock.each(&:destroy!) }
+    render json: { deleted_count: deleted.size }
   end
 
   private

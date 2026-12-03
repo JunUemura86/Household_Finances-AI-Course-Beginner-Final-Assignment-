@@ -148,4 +148,48 @@ class Api::TransactionsControllerTest < ActionDispatch::IntegrationTest
     assert_response :no_content
     assert_not Transaction.exists?(transaction.id)
   end
+
+  # ---- API-66 ----
+
+  test "選んだ収支をまとめて消し、消した件数を返す。費目も一緒に消える" do
+    ids = [ transactions(:supermarket).id, transactions(:october_salary).id ]
+
+    # 〇〇スーパーは費目が2つ、給与は1つ
+    assert_difference({ "Transaction.count" => -2, "TransactionItem.count" => -3 }) do
+      post "/api/transactions/bulk_destroy", params: { ids: }, as: :json
+    end
+    assert_response :ok
+    assert_equal({ "deleted_count" => 2 }, body)
+    assert Transaction.exists?(transactions(:electricity_october).id)
+  end
+
+  test "すでに消えている番号は飛ばす" do
+    post "/api/transactions/bulk_destroy", params: { ids: [ transactions(:supermarket).id, 0 ] }, as: :json
+
+    assert_response :ok
+    assert_equal 1, body["deleted_count"]
+  end
+
+  test "1件も選んでいなければ 422" do
+    [ {}, { ids: [] }, { ids: [ "abc" ] } ].each do |params|
+      post "/api/transactions/bulk_destroy", params:, as: :json
+      assert_response :unprocessable_content
+      assert_equal({ "ids" => "消す収支を選んでください" }, field_errors)
+    end
+  end
+
+  test "途中で消せないものがあれば、何も消さない" do
+    ids = [ transactions(:supermarket).id, transactions(:october_salary).id ]
+    # テストの間だけ、給与の収支を消せないようにする
+    refuse = ->(transaction) { throw :abort if transaction.payee == "給与" }
+    Transaction.before_destroy(refuse)
+
+    assert_no_difference("Transaction.count") do
+      assert_raises(ActiveRecord::RecordNotDestroyed) do
+        post "/api/transactions/bulk_destroy", params: { ids: }, as: :json
+      end
+    end
+  ensure
+    Transaction.skip_callback(:destroy, :before, refuse)
+  end
 end

@@ -45,3 +45,7 @@ export const updateTransaction = (id: number, input: TransactionInput) =>
 
 /** API-04：収支を消す */
 export const deleteTransaction = (id: number) => api.delete(`/transactions/${id}`)
+
+/** API-66：選んだ収支をまとめて消す。全部消えるか、全部残るか。返事は消した件数 */
+export const bulkDeleteTransactions = (ids: number[]) =>
+  api.post<{ deleted_count: number }>('/transactions/bulk_destroy', { ids })
