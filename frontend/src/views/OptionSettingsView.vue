@@ -166,7 +166,7 @@ async function saveName(): Promise<void> {
 
 async function removeCategory(id: number, name: string): Promise<void> {
   const ok = await confirmDialog(
-    `費目「${name}」を消しますか？\nこれまでの収支に付いている費目は、そのまま残ります。`,
+    `費目「${name}」を消しますか？\nこれまでの収支に付いている費目は、そのまま残ります。\nこの費目への振り分けルールも消えます。`,
     { okLabel: '消す', danger: true },
   )
   if (ok) await sendFromList(() => deleteCategory(id), '消しました')

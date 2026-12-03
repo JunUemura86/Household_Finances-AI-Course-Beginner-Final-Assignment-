@@ -72,12 +72,21 @@ class Api::CategoriesControllerTest < ActionDispatch::IntegrationTest
     assert_not Category.exists?(unused.id)
   end
 
-  test "振り分けルールだけで使われている費目も、非表示になる" do
+  test "費目を消すと、その費目への振り分けルールも消える（非表示になるときも）" do
+    rule = category_rules(:supermarket)
+    delete "/api/categories/#{categories(:food).id}"
+
+    assert_not categories(:food).reload.is_active
+    assert_not CategoryRule.exists?(rule.id)
+  end
+
+  test "振り分けルールだけで使われている費目は、ルールと一緒に本当に消える" do
     category = Category.create!(name: "コンビニ", kind: "expense")
-    CategoryRule.create!(keyword: "コンビニ〇〇", category:)
+    rule = CategoryRule.create!(keyword: "コンビニ〇〇", category:)
     delete "/api/categories/#{category.id}"
 
-    assert_not category.reload.is_active
+    assert_not Category.exists?(category.id)
+    assert_not CategoryRule.exists?(rule.id)
   end
 
   test "並び順をまとめて保存し、保存したあとの一覧を返す" do

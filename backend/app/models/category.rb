@@ -8,8 +8,8 @@ class Category < ApplicationRecord
   has_many :budgets
   has_many :recurrings
 
-  # 消すときに「使われているか」を確かめる先（D-4 3-11）
-  HIDEABLE_USES = %i[transaction_items budgets recurrings category_rules].freeze
+  # 消すときに「使われているか」を確かめる先（D-4 3-11）。振り分けルールは下の hide_or_destroy! で一緒に消すので含めない
+  HIDEABLE_USES = %i[transaction_items budgets recurrings].freeze
 
   # 収入か支出か（D-5 2-1）
   enum :kind, { income: "income", expense: "expense" }, validate: true
@@ -23,4 +23,13 @@ class Category < ApplicationRecord
                    uniqueness: { scope: :kind, conditions: -> { where(is_active: true) }, if: :is_active? }
   validates :is_active, inclusion: { in: [ true, false ] }
   validates :sort_order, presence: true, numericality: { only_integer: true }
+
+  # 費目を消すときは、その費目への振り分けルールも一緒に消す（D-4 3-11）。
+  # 残すと、CSV の取り込みで、消した費目に自動で振り分けられてしまうため
+  def hide_or_destroy!
+    transaction do
+      category_rules.destroy_all
+      super
+    end
+  end
 end
