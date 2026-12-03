@@ -249,4 +249,19 @@ class CsvImporterTest < ActiveSupport::TestCase
     assert_raises(CsvImporter::InvalidRows) { import!([ import_row(date: "11月3日") ]) }
     assert_raises(CsvImporter::InvalidRows) { import!([ import_row(amount: "abc") ]) }
   end
+
+  test "同じお店に違う費目の「次から自動」があれば、何も保存しない。同じ費目どうしならよい" do
+    rows = [ import_row(remember: true), import_row(date: "2026-11-05", category_id: categories(:food).id, remember: true) ]
+
+    error = assert_raises(CsvImporter::InvalidRows) { import!(rows) }
+    assert_equal "「△△書店」に、次から自動の費目が2つ以上あります。どれか1つにしてください", error.message
+    assert_equal 1, CsvImport.count
+
+    rows.last[:remember] = false
+    assert_equal 2, import!(rows).imported_count
+    assert_equal categories(:daily), CategoryRule.find_by!(keyword: "△△書店").category
+
+    same = [ import_row(date: "2026-11-06", remember: true), import_row(date: "2026-11-07", remember: true) ]
+    assert_equal 2, import!(same).imported_count
+  end
 end

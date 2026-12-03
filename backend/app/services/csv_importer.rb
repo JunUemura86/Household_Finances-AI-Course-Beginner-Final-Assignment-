@@ -58,6 +58,11 @@ class CsvImporter
     unclassified = rows.count { |row| row[:category_id].nil? }
     raise InvalidRows, "未分類の明細が#{unclassified}件あります。費目を選んでください" if unclassified.positive?
 
+    # 同じお店に、違う費目の「次から自動」があれば止める（どちらのルールにするか決められないため）
+    conflict = rows.select { |row| row[:remember] }.group_by { |row| row[:payee] }
+                   .find { |_, same| same.map { |row| row[:category_id] }.uniq.size > 1 }
+    raise InvalidRows, "「#{conflict.first}」に、次から自動の費目が2つ以上あります。どれか1つにしてください" if conflict
+
     Transaction.transaction do
       # 同じカードの取り込みを同時に2つ行わないよう、カードの行に鍵をかけてから重複を確かめる
       card.lock!
