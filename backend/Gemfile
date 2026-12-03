@@ -12,6 +12,9 @@ gem "puma", ">= 5.0"
 # パスワードを元に戻せない形（ハッシュ）にして確かめる（D-1、NF-16）
 gem "bcrypt", "~> 3.1"
 
+# 楽天カードの CSV を読む（D-1、F-01、NF-11）。Ruby の標準機能だが、Ruby 3.4 からは Gemfile に書かないと使えない
+gem "csv", "~> 3.3"
+
 # Windows does not include zoneinfo files, so bundle the tzinfo-data gem
 gem "tzinfo-data", platforms: %i[ windows jruby ]
 
