@@ -1,22 +1,84 @@
 <script setup lang="ts">
-// SC-14 口座・カードの管理（設定）（F-14、F-15）
+// SC-14 口座・カードの管理（設定）（F-14、F-15、D-4 3-4）
 // 追加・編集は、一覧の上に重ねて表示する
-import { reactive, ref } from 'vue'
+// 入力の確かめはサーバーが行い、間違いは項目の横に出す（D-4 1-5）
+import { onMounted, reactive, ref } from 'vue'
 import BaseDialog from '@/components/BaseDialog.vue'
 import SettingsTabs from '@/components/SettingsTabs.vue'
 import { confirmDialog } from '@/components/useConfirm'
 import { showToast } from '@/components/useToast'
-import { mockDb, nextId } from '@/mock/data'
+import { asApiError } from '@/api/client'
 import {
-  accountLabel,
-  activeAccounts,
-  activeCards,
+  createAccount,
+  createCard,
   deleteAccount,
   deleteCard,
-  memberName,
-} from '@/mock/api'
+  fetchAccounts,
+  fetchCards,
+  fetchMembers,
+  updateAccount,
+  updateCard,
+} from '@/api/settings'
+import type { Account, Card, Member } from '@/types/models'
 import { companyLabels, type Company } from '@/types/codes'
 import { preventImeEnter } from '@/utils/ime'
+
+// ---- 一覧の読み込み ----
+const members = ref<Member[]>([])
+const accounts = ref<Account[]>([])
+const cards = ref<Card[]>([])
+const loading = ref(true)
+const loadError = ref('')
+
+async function load(): Promise<void> {
+  try {
+    ;[members.value, accounts.value, cards.value] = await Promise.all([
+      fetchMembers(),
+      fetchAccounts(),
+      fetchCards(),
+    ])
+    loadError.value = ''
+  } catch (e) {
+    loadError.value = asApiError(e).message
+  } finally {
+    loading.value = false
+  }
+}
+onMounted(load)
+
+function memberName(id: number): string {
+  return members.value.find((m) => m.id === id)?.name ?? ''
+}
+
+/** 引き落とし口座の表示。消した（非表示にした）口座は一覧に来ないので、そう表示する */
+function accountLabel(id: number): string {
+  const a = accounts.value.find((x) => x.id === id)
+  return a ? `${a.bank_name} ${a.label}` : '（消した口座）'
+}
+
+// 保存・削除の途中は、ボタンを押せないようにする（二重に保存しないため）
+const sending = ref(false)
+
+/** 保存・削除を送り、うまくいったら一覧を読み込み直す。間違いは項目ごとのメッセージを返す */
+async function send(
+  action: () => Promise<unknown>,
+  doneMessage: string,
+): Promise<Record<string, string> | null> {
+  sending.value = true
+  try {
+    await action()
+    showToast(doneMessage)
+    await load()
+    return null
+  } catch (e) {
+    const error = asApiError(e)
+    const fields = error.fieldMessages()
+    // 項目に結び付かないもの（サーバーにつながらないなど）は、フォームの下に出す
+    return Object.keys(fields).length ? fields : { form: error.message }
+  } finally {
+    sending.value = false
+  }
+}
 
 // ---- 口座 ----
 const accountDialog = ref<{ id: number | null } | null>(null)
@@ -24,7 +86,7 @@ const accountForm = reactive({ bank_name: '', label: '', member_id: 0 })
 const accountErrors = ref<Record<string, string>>({})
 
 function openAccount(id: number | null): void {
-  const a = mockDb.accounts.find((x) => x.id === id)
+  const a = accounts.value.find((x) => x.id === id)
   Object.assign(accountForm, {
     bank_name: a?.bank_name ?? '',
     label: a?.label ?? '',
@@ -34,23 +96,15 @@ function openAccount(id: number | null): void {
   accountDialog.value = { id }
 }
 
-function saveAccount(): void {
-  const e: Record<string, string> = {}
-  if (!accountForm.bank_name.trim()) e.bank = '銀行名を入力してください'
-  if (!accountForm.label.trim()) e.label = '呼び名を入力してください'
-  if (accountForm.member_id === 0) e.member = '名義を選んでください'
-  accountErrors.value = e
-  if (Object.keys(e).length) return
-  const data = {
-    bank_name: accountForm.bank_name.trim(),
-    label: accountForm.label.trim(),
-    member_id: accountForm.member_id,
-  }
-  const target = mockDb.accounts.find((x) => x.id === accountDialog.value?.id)
-  if (target) Object.assign(target, data)
-  else mockDb.accounts.push({ id: nextId(mockDb.accounts), is_active: true, ...data })
-  showToast('保存しました')
-  accountDialog.value = null
+async function saveAccount(): Promise<void> {
+  const id = accountDialog.value?.id
+  const input = { ...accountForm }
+  const errors = await send(
+    () => (id ? updateAccount(id, input) : createAccount(input)),
+    '保存しました',
+  )
+  if (errors) accountErrors.value = errors
+  else accountDialog.value = null
 }
 
 async function removeAccount(): Promise<void> {
@@ -61,9 +115,9 @@ async function removeAccount(): Promise<void> {
     danger: true,
   })
   if (!ok) return
-  deleteAccount(id)
-  showToast('消しました')
-  accountDialog.value = null
+  const errors = await send(() => deleteAccount(id), '消しました')
+  if (errors) accountErrors.value = errors
+  else accountDialog.value = null
 }
 
 // ---- カード ----
@@ -77,35 +131,26 @@ const cardForm = reactive({
 const cardErrors = ref<Record<string, string>>({})
 
 function openCard(id: number | null): void {
-  const c = mockDb.cards.find((x) => x.id === id)
+  const c = cards.value.find((x) => x.id === id)
   Object.assign(cardForm, {
     label: c?.label ?? '',
     member_id: c?.member_id ?? 0,
     company: c?.company ?? 'rakuten',
-    debit_account_id: c?.debit_account_id ?? 0,
+    // 引き落とし口座を消していたら、選び直してもらう
+    debit_account_id: accounts.value.some((a) => a.id === c?.debit_account_id)
+      ? (c?.debit_account_id ?? 0)
+      : 0,
   })
   cardErrors.value = {}
   cardDialog.value = { id }
 }
 
-function saveCard(): void {
-  const e: Record<string, string> = {}
-  if (!cardForm.label.trim()) e.label = '呼び名を入力してください'
-  if (cardForm.member_id === 0) e.member = '名義を選んでください'
-  if (cardForm.debit_account_id === 0) e.debit = '引き落とし口座を選んでください'
-  cardErrors.value = e
-  if (Object.keys(e).length) return
-  const data = {
-    label: cardForm.label.trim(),
-    member_id: cardForm.member_id,
-    company: cardForm.company,
-    debit_account_id: cardForm.debit_account_id,
-  }
-  const target = mockDb.cards.find((x) => x.id === cardDialog.value?.id)
-  if (target) Object.assign(target, data)
-  else mockDb.cards.push({ id: nextId(mockDb.cards), is_active: true, ...data })
-  showToast('保存しました')
-  cardDialog.value = null
+async function saveCard(): Promise<void> {
+  const id = cardDialog.value?.id
+  const input = { ...cardForm }
+  const errors = await send(() => (id ? updateCard(id, input) : createCard(input)), '保存しました')
+  if (errors) cardErrors.value = errors
+  else cardDialog.value = null
 }
 
 async function removeCard(): Promise<void> {
@@ -116,47 +161,56 @@ async function removeCard(): Promise<void> {
     danger: true,
   })
   if (!ok) return
-  deleteCard(id)
-  showToast('消しました')
-  cardDialog.value = null
+  const errors = await send(() => deleteCard(id), '消しました')
+  if (errors) cardErrors.value = errors
+  else cardDialog.value = null
 }
 </script>
 
 <template>
   <SettingsTabs />
 
-  <section class="section">
-    <h2 class="section-title">口座</h2>
-    <ul class="list">
-      <li v-for="a in activeAccounts()" :key="a.id">
-        <button type="button" class="list-row" @click="openAccount(a.id)">
-          <span>{{ a.bank_name }} {{ a.label }}</span>
-          <span class="sub-text">{{ memberName(a.member_id) }}</span>
-        </button>
-      </li>
-    </ul>
-    <button type="button" class="add-row" @click="openAccount(null)">＋ 口座を追加</button>
-  </section>
+  <p v-if="loading" class="sub-text">読み込み中…</p>
+  <p v-else-if="loadError" class="field-error" role="alert">{{ loadError }}</p>
 
-  <section class="section">
-    <h2 class="section-title">カード</h2>
-    <ul class="list">
-      <li v-for="c in activeCards()" :key="c.id">
-        <button type="button" class="list-row" @click="openCard(c.id)">
-          <span class="row-main">
-            <span>{{ c.label }}</span>
-            <span class="sub-text">引き落とし：{{ accountLabel(c.debit_account_id) }}</span>
-          </span>
-          <span class="sub-text">{{ memberName(c.member_id) }}</span>
-        </button>
-      </li>
-    </ul>
-    <button type="button" class="add-row" @click="openCard(null)">＋ カードを追加</button>
-  </section>
+  <template v-else>
+    <section class="section">
+      <h2 class="section-title">口座</h2>
+      <ul v-if="accounts.length" class="list">
+        <li v-for="a in accounts" :key="a.id">
+          <button type="button" class="list-row" @click="openAccount(a.id)">
+            <span>{{ a.bank_name }} {{ a.label }}</span>
+            <span class="sub-text">{{ memberName(a.member_id) }}</span>
+          </button>
+        </li>
+      </ul>
+      <p v-else class="sub-text">まだ口座はありません。「＋ 口座を追加」から登録してください。</p>
+      <button type="button" class="add-row" @click="openAccount(null)">＋ 口座を追加</button>
+    </section>
 
-  <p class="sub-text">
-    口座番号・カード番号は登録しません。万一データが漏れても被害を小さくするためです。
-  </p>
+    <section class="section">
+      <h2 class="section-title">カード</h2>
+      <ul v-if="cards.length" class="list">
+        <li v-for="c in cards" :key="c.id">
+          <button type="button" class="list-row" @click="openCard(c.id)">
+            <span class="row-main">
+              <span>{{ c.label }}</span>
+              <span class="sub-text">引き落とし：{{ accountLabel(c.debit_account_id) }}</span>
+            </span>
+            <span class="sub-text">{{ memberName(c.member_id) }}</span>
+          </button>
+        </li>
+      </ul>
+      <p v-else class="sub-text">
+        まだカードはありません。「＋ カードを追加」から登録してください。
+      </p>
+      <button type="button" class="add-row" @click="openCard(null)">＋ カードを追加</button>
+    </section>
+
+    <p class="sub-text">
+      口座番号・カード番号は登録しません。万一データが漏れても被害を小さくするためです。
+    </p>
+  </template>
 
   <BaseDialog
     v-if="accountDialog"
@@ -167,7 +221,9 @@ async function removeCard(): Promise<void> {
       <div class="field">
         <label for="ac-bank">銀行名</label>
         <input id="ac-bank" v-model="accountForm.bank_name" type="text" />
-        <span v-if="accountErrors.bank" class="field-error">{{ accountErrors.bank }}</span>
+        <span v-if="accountErrors.bank_name" class="field-error">{{
+          accountErrors.bank_name
+        }}</span>
       </div>
       <div class="field">
         <label for="ac-label">呼び名</label>
@@ -178,16 +234,25 @@ async function removeCard(): Promise<void> {
         <label for="ac-member">名義</label>
         <select id="ac-member" v-model.number="accountForm.member_id">
           <option :value="0" disabled>選ぶ</option>
-          <option v-for="m in mockDb.members" :key="m.id" :value="m.id">{{ m.name }}</option>
+          <option v-for="m in members" :key="m.id" :value="m.id">{{ m.name }}</option>
         </select>
-        <span v-if="accountErrors.member" class="field-error">{{ accountErrors.member }}</span>
+        <span v-if="accountErrors.member_id" class="field-error">{{
+          accountErrors.member_id
+        }}</span>
       </div>
+      <p v-if="accountErrors.form" class="field-error" role="alert">{{ accountErrors.form }}</p>
       <div class="form-buttons">
-        <button v-if="accountDialog.id" type="button" class="danger" @click="removeAccount">
+        <button
+          v-if="accountDialog.id"
+          type="button"
+          class="danger"
+          :disabled="sending"
+          @click="removeAccount"
+        >
           削除
         </button>
         <span v-else />
-        <button type="submit" class="primary">保存</button>
+        <button type="submit" class="primary" :disabled="sending">保存</button>
       </div>
     </form>
   </BaseDialog>
@@ -204,6 +269,7 @@ async function removeCard(): Promise<void> {
           <option v-for="(label, key) in companyLabels" :key="key" :value="key">{{ label }}</option>
         </select>
         <span class="sub-text">今は楽天カードだけ CSV を読み込めます。</span>
+        <span v-if="cardErrors.company" class="field-error">{{ cardErrors.company }}</span>
       </div>
       <div class="field">
         <label for="cd-label">呼び名</label>
@@ -219,24 +285,35 @@ async function removeCard(): Promise<void> {
         <label for="cd-member">名義</label>
         <select id="cd-member" v-model.number="cardForm.member_id">
           <option :value="0" disabled>選ぶ</option>
-          <option v-for="m in mockDb.members" :key="m.id" :value="m.id">{{ m.name }}</option>
+          <option v-for="m in members" :key="m.id" :value="m.id">{{ m.name }}</option>
         </select>
-        <span v-if="cardErrors.member" class="field-error">{{ cardErrors.member }}</span>
+        <span v-if="cardErrors.member_id" class="field-error">{{ cardErrors.member_id }}</span>
       </div>
       <div class="field">
         <label for="cd-debit">引き落とし口座</label>
         <select id="cd-debit" v-model.number="cardForm.debit_account_id">
           <option :value="0" disabled>選ぶ</option>
-          <option v-for="a in activeAccounts()" :key="a.id" :value="a.id">
+          <option v-for="a in accounts" :key="a.id" :value="a.id">
             {{ a.bank_name }} {{ a.label }}
           </option>
         </select>
-        <span v-if="cardErrors.debit" class="field-error">{{ cardErrors.debit }}</span>
+        <span v-if="cardErrors.debit_account_id" class="field-error">{{
+          cardErrors.debit_account_id
+        }}</span>
       </div>
+      <p v-if="cardErrors.form" class="field-error" role="alert">{{ cardErrors.form }}</p>
       <div class="form-buttons">
-        <button v-if="cardDialog.id" type="button" class="danger" @click="removeCard">削除</button>
+        <button
+          v-if="cardDialog.id"
+          type="button"
+          class="danger"
+          :disabled="sending"
+          @click="removeCard"
+        >
+          削除
+        </button>
         <span v-else />
-        <button type="submit" class="primary">保存</button>
+        <button type="submit" class="primary" :disabled="sending">保存</button>
       </div>
     </form>
   </BaseDialog>

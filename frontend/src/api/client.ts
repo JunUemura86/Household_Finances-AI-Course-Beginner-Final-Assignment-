@@ -33,6 +33,15 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * catch で受け取ったものを ApiError として返す。
+ * ApiError でなければ、プログラムの間違いなので、そのまま投げ直す（画面で握りつぶさない）
+ */
+export function asApiError(e: unknown): ApiError {
+  if (e instanceof ApiError) return e
+  throw e
+}
+
 // サーバーがメッセージを返さなかったときに出す文（D-4 1-5 の「画面での扱い」）
 const defaultMessages: Record<number, string> = {
   0: 'サーバーにつながりません。PC とアプリが起動しているか確かめてください',

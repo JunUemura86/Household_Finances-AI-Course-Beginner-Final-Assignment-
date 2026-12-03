@@ -31,6 +31,7 @@ backend/
 │   ├── controllers/api/   API の窓口（API-01〜API-65）。1つの「もの」に1ファイル
 │   ├── controllers/frontend_controller.rb  画面の入り口（index.html）を返す窓口（1-4）
 │   ├── models/            テーブルごとの部品（T-01〜T-21）と、入力のチェック
+│   ├── models/concerns/   いくつかのモデルで共通の処理（消すときのルール Hideable・並び順 Sortable）
 │   ├── services/          込み入った処理（D-6 で決めたもの）
 │   ├── jobs/              毎朝の処理（D-6 1・2）
 │   └── mailers/           お知らせメール（D-6 2-2）
@@ -284,3 +285,4 @@ frontend/
 | 2026-12-02 | 1-2 に frontend_controller.rb・Dockerfile・.gitignore・.ruby-version を追加。1-4 に画面の入り口を返さない住所を追記。1-5 に log/・tmp/・master.key と、.gitignore の分け方を追記 | 本番のアプリの段階1（Issue #9）で Rails の土台を作り、実際の形が決まったため |
 | 2026-12-03 | 2-2 に、Rails がすでに使っている名前と重なるときの呼び名の決まりを追加 | 本番のアプリの段階2（Issue #11）で、transaction・recurring・reduce が Rails の名前と重なったため |
 | 2026-12-03 | 3-2 に、パスワードのハッシュを作る手順の名前と、.env に '…' で囲んで書く理由を追記 | 本番のアプリの段階3（Issue #13）で手順を作り、Docker が $ を読み替えると分かったため |
+| 2026-12-03 | 1-2 に models/concerns/（Hideable・Sortable）を追加 | 本番のアプリの段階4（Issue #15）で、口座・カード・費目・保険の種類に共通の処理をまとめたため |

@@ -1,13 +1,29 @@
 <script setup lang="ts">
-// SC-15 選択肢の管理（設定）（F-03、F-09、F-18）
+// SC-15 選択肢の管理（設定）（F-03、F-09、F-18、D-4 3-5）
 // 費目・保険の種類：並び替え（↑↓）・名前を変える・削除・追加。振り分けルール：直す・削除
-import { computed, ref } from 'vue'
+// 入力の確かめはサーバーが行い、間違いは項目の横に出す（D-4 1-5）
+import { computed, onMounted, ref } from 'vue'
 import BaseDialog from '@/components/BaseDialog.vue'
 import SettingsTabs from '@/components/SettingsTabs.vue'
 import { confirmDialog } from '@/components/useConfirm'
 import { showToast } from '@/components/useToast'
-import { mockDb, nextId } from '@/mock/data'
-import { categoryName, deleteCategory, deleteInsuranceType, expenseCategories } from '@/mock/api'
+import { asApiError } from '@/api/client'
+import {
+  createCategory,
+  createInsuranceType,
+  deleteCategory,
+  deleteCategoryRule,
+  deleteInsuranceType,
+  fetchCategories,
+  fetchCategoryRules,
+  fetchInsuranceTypes,
+  renameCategory,
+  renameInsuranceType,
+  saveCategoryOrder,
+  saveInsuranceTypeOrder,
+  updateCategoryRule,
+} from '@/api/settings'
+import type { Category, CategoryRule, InsuranceType } from '@/types/models'
 import type { Kind } from '@/types/codes'
 import { preventImeEnter } from '@/utils/ime'
 
@@ -19,16 +35,88 @@ const subTabs: { key: Tab; label: string }[] = [
   { key: 'rules', label: '振り分けルール' },
 ]
 
+// ---- 一覧の読み込み ----
+const categories = ref<Category[]>([])
+const insuranceTypes = ref<InsuranceType[]>([])
+const rules = ref<CategoryRule[]>([])
+const loading = ref(true)
+const loadError = ref('')
+
+async function load(): Promise<void> {
+  try {
+    ;[categories.value, insuranceTypes.value, rules.value] = await Promise.all([
+      fetchCategories(),
+      fetchInsuranceTypes(),
+      fetchCategoryRules(),
+    ])
+    loadError.value = ''
+  } catch (e) {
+    loadError.value = asApiError(e).message
+  } finally {
+    loading.value = false
+  }
+}
+onMounted(load)
+
+// 保存・削除・並び替えの途中は、ボタンを押せないようにする（二重に送らないため）
+const sending = ref(false)
+
+/**
+ * 保存・削除などを送り、うまくいったら一覧を読み込み直す。
+ * うまくいかなければ、項目ごとのメッセージを返す（項目に結び付かないものは form に入れる）
+ */
+async function send(
+  action: () => Promise<unknown>,
+  doneMessage: string,
+): Promise<Record<string, string> | null> {
+  sending.value = true
+  try {
+    await action()
+    showToast(doneMessage)
+    await load()
+    return null
+  } catch (e) {
+    const error = asApiError(e)
+    const fields = error.fieldMessages()
+    return Object.keys(fields).length ? fields : { form: error.message }
+  } finally {
+    sending.value = false
+  }
+}
+
+/** 一覧から直接押す操作（並び替え・削除）は、うまくいかなければお知らせで出す */
+async function sendFromList(action: () => Promise<unknown>, doneMessage: string): Promise<void> {
+  const errors = await send(action, doneMessage)
+  if (errors) showToast(Object.values(errors).join('\n'))
+}
+
 // ---- 並び替え（API-34・API-39：全部の並びをまとめて保存する） ----
 
-/** 同じまとまりの中で、1つ上（-1）か下（+1）と入れ替える */
-function move<T extends { id: number }>(list: T[], visible: T[], id: number, step: -1 | 1): void {
+/** 同じまとまり（visible）の中で、1つ上（-1）か下（+1）と入れ替えた、全部の並びの番号を返す */
+function movedIds<T extends { id: number }>(
+  list: T[],
+  visible: T[],
+  id: number,
+  step: -1 | 1,
+): number[] | null {
   const pos = visible.findIndex((x) => x.id === id)
   const other = visible[pos + step]
-  if (!other) return
-  const a = list.findIndex((x) => x.id === id)
-  const b = list.findIndex((x) => x.id === other.id)
-  ;[list[a], list[b]] = [list[b], list[a]]
+  if (!other) return null
+  const ids = list.map((x) => x.id)
+  const a = ids.indexOf(id)
+  const b = ids.indexOf(other.id)
+  ;[ids[a], ids[b]] = [ids[b], ids[a]]
+  return ids
+}
+
+function moveCategory(visible: Category[], id: number, step: -1 | 1): void {
+  const ids = movedIds(categories.value, visible, id, step)
+  if (ids) void sendFromList(() => saveCategoryOrder(ids), '並び順を保存しました')
+}
+
+function moveInsuranceType(id: number, step: -1 | 1): void {
+  const ids = movedIds(insuranceTypes.value, insuranceTypes.value, id, step)
+  if (ids) void sendFromList(() => saveInsuranceTypeOrder(ids), '並び順を保存しました')
 }
 
 // ---- 費目 ----
@@ -36,12 +124,16 @@ const categoryGroups = computed(() =>
   (['expense', 'income'] as Kind[]).map((kind) => ({
     kind,
     label: kind === 'expense' ? '支出' : '収入',
-    items: mockDb.categories.filter((c) => c.kind === kind && c.is_active),
+    items: categories.value.filter((c) => c.kind === kind),
   })),
 )
 
-// ---- 保険の種類 ----
-const insuranceTypes = computed(() => mockDb.insuranceTypes.filter((t) => t.is_active))
+const expenseCategories = computed(() => categories.value.filter((c) => c.kind === 'expense'))
+
+/** 振り分け先の費目の表示。消した（非表示にした）費目は一覧に来ないので、そう表示する */
+function categoryName(id: number): string {
+  return categories.value.find((c) => c.id === id)?.name ?? '（消した費目）'
+}
 
 // ---- 名前を変える・追加する（費目・保険の種類で共通の入力の枠） ----
 const nameDialog = ref<{
@@ -50,52 +142,34 @@ const nameDialog = ref<{
   kind: Kind
 } | null>(null)
 const nameText = ref('')
-const nameError = ref('')
+const nameErrors = ref<Record<string, string>>({})
 
 function openName(target: 'category' | 'insuranceType', id: number | null, kind: Kind = 'expense') {
-  const list = target === 'category' ? mockDb.categories : mockDb.insuranceTypes
+  const list = target === 'category' ? categories.value : insuranceTypes.value
   nameText.value = list.find((x) => x.id === id)?.name ?? ''
-  nameError.value = ''
+  nameErrors.value = {}
   nameDialog.value = { target, id, kind }
 }
 
-function saveName(): void {
+async function saveName(): Promise<void> {
   const d = nameDialog.value
   if (!d) return
-  const name = nameText.value.trim()
-  if (!name) {
-    nameError.value = '名前を入力してください'
-    return
-  }
-  if (d.target === 'category') {
-    const same = mockDb.categories.find(
-      (c) => c.is_active && c.kind === d.kind && c.name === name && c.id !== d.id,
-    )
-    if (same) {
-      nameError.value = '同じ名前の費目がすでにあります'
-      return
-    }
-    const found = mockDb.categories.find((c) => c.id === d.id)
-    if (found) found.name = name
-    else
-      mockDb.categories.push({ id: nextId(mockDb.categories), name, kind: d.kind, is_active: true })
-  } else {
-    const found = mockDb.insuranceTypes.find((t) => t.id === d.id)
-    if (found) found.name = name
-    else mockDb.insuranceTypes.push({ id: nextId(mockDb.insuranceTypes), name, is_active: true })
-  }
-  showToast('保存しました')
-  nameDialog.value = null
+  const name = nameText.value
+  const action =
+    d.target === 'category'
+      ? () => (d.id ? renameCategory(d.id, name) : createCategory({ name, kind: d.kind }))
+      : () => (d.id ? renameInsuranceType(d.id, name) : createInsuranceType(name))
+  const errors = await send(action, '保存しました')
+  if (errors) nameErrors.value = errors
+  else nameDialog.value = null
 }
 
 async function removeCategory(id: number, name: string): Promise<void> {
   const ok = await confirmDialog(
-    `費目「${name}」を消しますか？\nこれまでの収支に付いている費目は、そのまま残ります。`,
+    `費目「${name}」を消しますか？\nこれまでの収支に付いている費目は、そのまま残ります。\nこの費目への振り分けルールも消えます。`,
     { okLabel: '消す', danger: true },
   )
-  if (!ok) return
-  deleteCategory(id)
-  showToast('消しました')
+  if (ok) await sendFromList(() => deleteCategory(id), '消しました')
 }
 
 async function removeInsuranceType(id: number, name: string): Promise<void> {
@@ -103,49 +177,42 @@ async function removeInsuranceType(id: number, name: string): Promise<void> {
     okLabel: '消す',
     danger: true,
   })
-  if (!ok) return
-  deleteInsuranceType(id)
-  showToast('消しました')
+  if (ok) await sendFromList(() => deleteInsuranceType(id), '消しました')
 }
 
 // ---- 振り分けルール（API-40〜API-42：作るのは CSV の取り込みのときだけ） ----
 const ruleDialog = ref<number | null>(null)
 const ruleForm = ref({ keyword: '', category_id: 0 })
-const ruleError = ref('')
+const ruleErrors = ref<Record<string, string>>({})
 
 function openRule(id: number): void {
-  const r = mockDb.categoryRules.find((x) => x.id === id)
-  ruleForm.value = { keyword: r?.keyword ?? '', category_id: r?.category_id ?? 0 }
-  ruleError.value = ''
+  const r = rules.value.find((x) => x.id === id)
+  // 振り分け先の費目を消していたら、選び直してもらう
+  const categoryId = r && expenseCategories.value.some((c) => c.id === r.category_id)
+  ruleForm.value = { keyword: r?.keyword ?? '', category_id: categoryId ? r.category_id : 0 }
+  ruleErrors.value = {}
   ruleDialog.value = id
 }
 
-function saveRule(): void {
-  const keyword = ruleForm.value.keyword.trim()
-  if (!keyword) {
-    ruleError.value = 'キーワードを入力してください'
-    return
-  }
-  if (mockDb.categoryRules.some((r) => r.keyword === keyword && r.id !== ruleDialog.value)) {
-    ruleError.value = '同じキーワードのルールがすでにあります'
-    return
-  }
-  const r = mockDb.categoryRules.find((x) => x.id === ruleDialog.value)
-  if (r) Object.assign(r, { keyword, category_id: ruleForm.value.category_id })
-  showToast('保存しました')
-  ruleDialog.value = null
+async function saveRule(): Promise<void> {
+  const id = ruleDialog.value
+  if (id === null) return
+  const errors = await send(() => updateCategoryRule(id, { ...ruleForm.value }), '保存しました')
+  if (errors) ruleErrors.value = errors
+  else ruleDialog.value = null
 }
 
 async function removeRule(): Promise<void> {
+  const id = ruleDialog.value
+  if (id === null) return
   const ok = await confirmDialog('この振り分けルールを消しますか？', {
     okLabel: '消す',
     danger: true,
   })
   if (!ok) return
-  const index = mockDb.categoryRules.findIndex((x) => x.id === ruleDialog.value)
-  if (index >= 0) mockDb.categoryRules.splice(index, 1)
-  showToast('消しました')
-  ruleDialog.value = null
+  const errors = await send(() => deleteCategoryRule(id), '消しました')
+  if (errors) ruleErrors.value = errors
+  else ruleDialog.value = null
 }
 </script>
 
@@ -166,8 +233,11 @@ async function removeRule(): Promise<void> {
     </button>
   </nav>
 
+  <p v-if="loading" class="sub-text">読み込み中…</p>
+  <p v-else-if="loadError" class="field-error" role="alert">{{ loadError }}</p>
+
   <!-- 費目 -->
-  <template v-if="tab === 'categories'">
+  <template v-else-if="tab === 'categories'">
     <section v-for="group in categoryGroups" :key="group.kind" class="section">
       <h2 class="section-title">{{ group.label }}</h2>
       <ul class="list">
@@ -176,17 +246,17 @@ async function removeRule(): Promise<void> {
           <span class="option-buttons">
             <button
               type="button"
-              :disabled="index === 0"
+              :disabled="index === 0 || sending"
               :aria-label="`${c.name}を上へ`"
-              @click="move(mockDb.categories, group.items, c.id, -1)"
+              @click="moveCategory(group.items, c.id, -1)"
             >
               ↑
             </button>
             <button
               type="button"
-              :disabled="index === group.items.length - 1"
+              :disabled="index === group.items.length - 1 || sending"
               :aria-label="`${c.name}を下へ`"
-              @click="move(mockDb.categories, group.items, c.id, 1)"
+              @click="moveCategory(group.items, c.id, 1)"
             >
               ↓
             </button>
@@ -200,6 +270,7 @@ async function removeRule(): Promise<void> {
             <button
               type="button"
               class="danger-outline"
+              :disabled="sending"
               :aria-label="`${c.name}を消す`"
               @click="removeCategory(c.id, c.name)"
             >
@@ -225,17 +296,17 @@ async function removeRule(): Promise<void> {
         <span class="option-buttons">
           <button
             type="button"
-            :disabled="index === 0"
+            :disabled="index === 0 || sending"
             :aria-label="`${t.name}を上へ`"
-            @click="move(mockDb.insuranceTypes, insuranceTypes, t.id, -1)"
+            @click="moveInsuranceType(t.id, -1)"
           >
             ↑
           </button>
           <button
             type="button"
-            :disabled="index === insuranceTypes.length - 1"
+            :disabled="index === insuranceTypes.length - 1 || sending"
             :aria-label="`${t.name}を下へ`"
-            @click="move(mockDb.insuranceTypes, insuranceTypes, t.id, 1)"
+            @click="moveInsuranceType(t.id, 1)"
           >
             ↓
           </button>
@@ -249,6 +320,7 @@ async function removeRule(): Promise<void> {
           <button
             type="button"
             class="danger-outline"
+            :disabled="sending"
             :aria-label="`${t.name}を消す`"
             @click="removeInsuranceType(t.id, t.name)"
           >
@@ -268,8 +340,8 @@ async function removeRule(): Promise<void> {
       CSV
       の取り込みで「このお店は次から自動」にしたときに作られます。支出先にキーワードが含まれていたら、その費目になります。行を押すと直せます。
     </p>
-    <ul v-if="mockDb.categoryRules.length" class="list">
-      <li v-for="r in mockDb.categoryRules" :key="r.id">
+    <ul v-if="rules.length" class="list">
+      <li v-for="r in rules" :key="r.id">
         <button type="button" class="list-row" @click="openRule(r.id)">
           <span>「{{ r.keyword }}」</span>
           <span>→ {{ categoryName(r.category_id) }}</span>
@@ -288,11 +360,12 @@ async function removeRule(): Promise<void> {
       <div class="field">
         <label for="opt-name">名前</label>
         <input id="opt-name" v-model="nameText" type="text" />
-        <span v-if="nameError" class="field-error">{{ nameError }}</span>
+        <span v-if="nameErrors.name" class="field-error">{{ nameErrors.name }}</span>
       </div>
+      <p v-if="nameErrors.form" class="field-error" role="alert">{{ nameErrors.form }}</p>
       <div class="form-buttons">
         <span />
-        <button type="submit" class="primary">保存</button>
+        <button type="submit" class="primary" :disabled="sending">保存</button>
       </div>
     </form>
   </BaseDialog>
@@ -306,17 +379,20 @@ async function removeRule(): Promise<void> {
           >短くすると、同じ会社のどのお店にも効きます（例：「〇〇スーパー
           駅前店」→「〇〇スーパー」）。</span
         >
-        <span v-if="ruleError" class="field-error">{{ ruleError }}</span>
+        <span v-if="ruleErrors.keyword" class="field-error">{{ ruleErrors.keyword }}</span>
       </div>
       <div class="field">
         <label for="rule-category">振り分ける費目</label>
         <select id="rule-category" v-model.number="ruleForm.category_id">
-          <option v-for="c in expenseCategories()" :key="c.id" :value="c.id">{{ c.name }}</option>
+          <option :value="0" disabled>選ぶ</option>
+          <option v-for="c in expenseCategories" :key="c.id" :value="c.id">{{ c.name }}</option>
         </select>
+        <span v-if="ruleErrors.category_id" class="field-error">{{ ruleErrors.category_id }}</span>
       </div>
+      <p v-if="ruleErrors.form" class="field-error" role="alert">{{ ruleErrors.form }}</p>
       <div class="form-buttons">
-        <button type="button" class="danger" @click="removeRule">削除</button>
-        <button type="submit" class="primary">保存</button>
+        <button type="button" class="danger" :disabled="sending" @click="removeRule">削除</button>
+        <button type="submit" class="primary" :disabled="sending">保存</button>
       </div>
     </form>
   </BaseDialog>
