@@ -45,6 +45,9 @@ module.exports = (_env, argv) => ({
     allowedHosts: 'all',
     // 画面の途中の住所を直接開いても表示できるようにする（D-7 1-4）
     historyApiFallback: true,
+    // /api/ で始まる依頼は、Rails（3000 番）に取り次ぐ（D-2「開発中だけの構成」）
+    // 住所の名前（Host）は付け替えない。Rails が「このアプリの画面から来た依頼か」を確かめるため
+    proxy: [{ context: ['/api'], target: 'http://localhost:3000' }],
   },
   devtool: argv.mode === 'production' ? false : 'eval-source-map',
 })

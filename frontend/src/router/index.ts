@@ -15,6 +15,9 @@ import LoanSimulationView from '@/views/LoanSimulationView.vue'
 import AccountSettingsView from '@/views/AccountSettingsView.vue'
 import OptionSettingsView from '@/views/OptionSettingsView.vue'
 import LoginView from '@/views/LoginView.vue'
+import { onUnauthorized } from '@/api/client'
+import { fetchSession, markLoggedOut, sessionState } from '@/api/session'
+import { safeRedirect } from '@/utils/redirect'
 
 declare module 'vue-router' {
   interface RouteMeta {
@@ -50,6 +53,35 @@ export const router = createRouter({
     { path: '/login', component: LoginView, meta: { title: 'ログイン', layout: 'none' } },
     { path: '/:pathMatch(.*)*', redirect: '/' },
   ],
+})
+
+// API が 401 を返したら（入館証の期限切れなど）、ログイン画面に移る（D-4 1-5）
+onUnauthorized(() => {
+  markLoggedOut()
+  const current = router.currentRoute.value
+  if (current.path !== '/login') {
+    void router.push({ path: '/login', query: { redirect: current.fullPath } })
+  }
+})
+
+// ログインしていなければ、どの画面を開いてもログイン画面を出す（D-3 1）
+router.beforeEach(async (to) => {
+  if (!sessionState.checked) {
+    try {
+      await fetchSession()
+    } catch {
+      // サーバーにつながらないときは、ログインしていないものとして扱う。次に画面を移るときに確かめ直す
+    }
+  }
+
+  if (!sessionState.loggedIn && to.path !== '/login') {
+    // ログインしたら、もともと開こうとしていた画面に戻れるようにする
+    return { path: '/login', query: to.fullPath === '/' ? {} : { redirect: to.fullPath } }
+  }
+  if (sessionState.loggedIn && to.path === '/login') {
+    return safeRedirect(to.query.redirect)
+  }
+  return true
 })
 
 router.afterEach((to) => {
