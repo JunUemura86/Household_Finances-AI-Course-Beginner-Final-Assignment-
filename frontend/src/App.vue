@@ -5,6 +5,7 @@ import { useRoute, useRouter } from 'vue-router'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import ToastMessage from '@/components/ToastMessage.vue'
 import { showToast } from '@/components/useToast'
+import { logout } from '@/api/session'
 
 interface MenuItem {
   label: string
@@ -43,9 +44,14 @@ watch(
   },
 )
 
-function logout(): void {
-  // モックでは、ログイン画面に移るだけ
-  void router.push('/login')
+// API-16：サーバーにログアウトを伝えてから、ログイン画面に移る
+async function onLogout(): Promise<void> {
+  try {
+    await logout()
+  } catch {
+    // サーバーに届かなくても、画面の上ではログアウトした状態にしてログイン画面に移る
+  }
+  await router.push('/login')
   showToast('ログアウトしました')
 }
 </script>
@@ -89,7 +95,7 @@ function logout(): void {
       >
         {{ item.label }}
       </RouterLink>
-      <button type="button" class="logout" @click="logout">ログアウト</button>
+      <button type="button" class="logout" @click="onLogout">ログアウト</button>
     </nav>
 
     <main class="content">

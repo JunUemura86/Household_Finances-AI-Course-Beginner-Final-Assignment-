@@ -1,6 +1,10 @@
 require "active_support/core_ext/integer/time"
 
 Rails.application.configure do
+  # スマホから「（Mac の名前）.local:3000」で開けるように、.local で終わる名前を通す（D-2）
+  # Rails は、知らない名前の住所で来た依頼を止める（DNS リバインディングという攻撃を防ぐため）
+  config.hosts << ".local"
+
   # Settings specified here will take precedence over those in config/application.rb.
 
   # Make code changes take effect immediately without server restart.

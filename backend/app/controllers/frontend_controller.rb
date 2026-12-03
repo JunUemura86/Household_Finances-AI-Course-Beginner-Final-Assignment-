@@ -2,6 +2,9 @@
 # 画面の途中の住所（例：/loans/3）を直接開いたり再読み込みしたりしても、
 # 画面が表示されるようにするため。どの画面を出すかは、画面側（Vue Router）が決める
 class FrontendController < ApplicationController
+  # 画面の入り口は、ログインしていなくても返す（ログイン画面を出すため）
+  skip_before_action :require_login
+
   def index
     index_file = Rails.public_path.join("index.html")
 
