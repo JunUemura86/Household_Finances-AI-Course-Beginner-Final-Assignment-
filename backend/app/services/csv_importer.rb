@@ -1,7 +1,9 @@
 require "csv"
 
 # 楽天カードの CSV の取り込み（F-01〜F-03、D-6 3）
-# この1回目では、ファイルを読んで明細に直すところ（D-6 3-2）を作る
+#
+# ① 読み込む（API-05）：parse でファイルを明細にし、preview で重複を除いて費目を自動で振り分ける。保存はしない
+# ③ 取り込む（API-06）：import! で、もう一度重複を確かめてから、まとめて保存する
 class CsvImporter
   # ファイルの大きさの上限（1か月分は数十KB なので十分：D-6 3-2）
   MAX_BYTES = 1.megabyte
@@ -21,6 +23,13 @@ class CsvImporter
   # ファイルが読めないとき。message はそのまま画面に出す日本語
   class InvalidFile < StandardError; end
 
+  # 取り込む明細に間違いがあるとき（未分類が残っているなど）。message はそのまま画面に出す日本語
+  class InvalidRows < StandardError; end
+
+  # 結果。rows は新しい明細（重複を除いたもの）、skipped_count は重複で飛ばした件数
+  Preview = Struct.new(:rows, :skipped_count, keyword_init: true)
+  Result = Struct.new(:csv_import, :imported_count, :skipped_count, keyword_init: true)
+
   # 取り込む明細の1件
   Row = Struct.new(:date, :payee, :amount, :memo, keyword_init: true)
 
@@ -30,6 +39,98 @@ class CsvImporter
 
     new.parse(decode(bytes))
   end
+
+  # ① ファイルを読み、重複を除いて、費目を自動で振り分ける（保存はしない）
+  # rows の1件：{ date:, payee:, amount:, memo:, category_id: }（category_id が nil なら未分類）
+  def self.preview(card:, bytes:)
+    rows, skipped_count = without_duplicates(card, parse(bytes))
+    rules = auto_rules
+    Preview.new(rows: rows.map { |row| row.to_h.merge(category_id: auto_category_id(rules, row.payee)) },
+                skipped_count:)
+  end
+
+  # ③ 確認画面で決めた明細を、まとめて保存する（D-6 3-5）
+  # rows の1件：{ date:, payee:, amount:, memo:, category_id:, remember: }
+  # skipped_count：①で重複として飛ばした件数（画面から送り返してもらう）。③で飛ばした分を足して保存する
+  # 全部をひとまとまりで保存し、途中で失敗したら全部やめて、取り込む前の状態に戻す
+  def self.import!(card:, file_name:, rows:, skipped_count:)
+    rows = rows.map { |row| to_import_row(row) }
+    unclassified = rows.count { |row| row[:category_id].nil? }
+    raise InvalidRows, "未分類の明細が#{unclassified}件あります。費目を選んでください" if unclassified.positive?
+
+    Transaction.transaction do
+      # 同じカードの取り込みを同時に2つ行わないよう、カードの行に鍵をかけてから重複を確かめる
+      card.lock!
+      new_rows, rechecked = without_duplicates(card, rows.map { |row| row[:source] })
+      kept = rows.select { |row| new_rows.any? { |new_row| new_row.equal?(row[:source]) } }
+
+      csv_import = CsvImport.create!(card:, file_name:, imported_at: Time.current,
+                                     row_count: kept.size, skipped_count: skipped_count.to_i + rechecked)
+      kept.each { |row| create_transaction!(card, csv_import, row) }
+      rows.select { |row| row[:remember] }.each { |row| remember_rule!(row) }
+
+      Result.new(csv_import:, imported_count: kept.size, skipped_count: csv_import.skipped_count)
+    end
+  end
+
+  # 重複を数で比べて除く（D-6 3-3）。同じカード・日付・支出先・金額の明細が、記録済みの数だけ飛ばす
+  # 例：ファイルに2件・記録済み1件 → 1件だけ取り込む
+  # 戻り値：[新しい明細, 飛ばした件数]
+  def self.without_duplicates(card, rows)
+    return [ [], 0 ] if rows.empty?
+
+    dates = rows.map(&:date)
+    recorded = Transaction.where(card:, date: dates.min..dates.max)
+                          .pluck(:date, :payee, :amount).tally
+    kept = rows.reject do |row|
+      key = [ row.date, row.payee, row.amount ]
+      next false unless recorded[key].to_i.positive?
+
+      recorded[key] -= 1
+      true
+    end
+    [ kept, rows.size - kept.size ]
+  end
+
+  # 自動振り分けに使うルール（使用中の支出の費目へのもの）。キーワードは支出先と同じようにそろえておく
+  def self.auto_rules
+    CategoryRule.joins(:category).merge(Category.active.expense).order(:id)
+                .map { |rule| [ normalize(rule.keyword), rule.category_id ] }
+  end
+
+  # 支出先にキーワードが含まれるルールのうち、キーワードが一番長いものの費目（D-6 3-4）。なければ nil（未分類）
+  def self.auto_category_id(rules, payee)
+    rules.select { |keyword, _| keyword.present? && payee.include?(keyword) }
+         .max_by { |keyword, _| keyword.length }&.last
+  end
+
+  # 画面から届いた明細を、保存に使う形にする
+  def self.to_import_row(row)
+    date = Date.iso8601(row[:date].to_s)
+    amount = Integer(row[:amount].to_s, 10)
+    category_id = row[:category_id].presence && Integer(row[:category_id].to_s, 10)
+    data = { date:, payee: normalize(row[:payee]), amount:, memo: normalize(row[:memo]),
+             category_id:, remember: ActiveModel::Type::Boolean.new.cast(row[:remember]) == true }
+    data.merge(source: Row.new(**data.slice(*Row.members)))
+  rescue ArgumentError, TypeError, Date::Error
+    raise InvalidRows, "明細の形が正しくありません。もう一度ファイルを読み込んでください"
+  end
+
+  def self.create_transaction!(card, csv_import, row)
+    transaction = Transaction.new(date: row[:date], kind: "expense", amount: row[:amount], payee: row[:payee],
+                                  card:, memo: row[:memo], source: "csv", csv_import:)
+    transaction.assign_items([ { category_id: row[:category_id], amount: nil } ])
+    transaction.save!
+  end
+
+  # 「このお店は次から自動」：支出先の名前をキーワードにしたルールを作る。同じキーワードがあれば費目を書き換える（D-4 4-5）
+  def self.remember_rule!(row)
+    rule = CategoryRule.find_or_initialize_by(keyword: row[:payee])
+    rule.update!(category_id: row[:category_id])
+  end
+
+  private_class_method :without_duplicates, :auto_rules, :auto_category_id, :to_import_row,
+                       :create_transaction!, :remember_rule!
 
   # UTF-8 として読めれば UTF-8、読めなければ Shift_JIS（Windows の記号も読める CP932）で読む（NF-11）
   def self.decode(bytes)
