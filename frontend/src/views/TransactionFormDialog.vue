@@ -16,14 +16,16 @@ import {
 } from '@/api/transactions'
 import type { Kind } from '@/types/codes'
 import type { Account, Card, Category } from '@/types/models'
-import { today } from '@/utils/date'
+import { filters } from '@/components/useFilters'
+import { dateIn, monthOf, today } from '@/utils/date'
 import { formatYen } from '@/utils/format'
 import { preventImeEnter } from '@/utils/ime'
 import { parseInteger } from '@/utils/number'
 import { vHalfWidthNumber } from '@/components/halfWidthNumber'
 
 const props = defineProps<{ transaction: TransactionRecord | null }>()
-const emit = defineEmits<{ close: []; saved: [] }>()
+/** saved：保存・削除したとき。保存したときは、その収支の日付を渡す（一覧の月を合わせるため） */
+const emit = defineEmits<{ close: []; saved: [date: string | null] }>()
 
 const isNew = props.transaction === null
 // CSV から取り込んだ収支は、費目とメモだけ直せる（D-6 3-6）
@@ -35,9 +37,18 @@ interface ItemRow {
 }
 
 const t = props.transaction
+
+/**
+ * 新しく追加するときの日付の最初の値。今月を見ていれば今日、ほかの月を見ていればその月の1日
+ * （見ている月の収支を入れることが多く、保存したあとに一覧に見えるように）
+ */
+function defaultDate(): string {
+  return filters.month === monthOf(today()) ? today() : dateIn(filters.month, 1)
+}
+
 const form = reactive({
   kind: (t?.kind ?? 'expense') as Kind,
-  date: t?.date ?? today(),
+  date: t?.date ?? defaultDate(),
   amountText: t ? String(t.amount) : '',
   payment: t ? (t.card_id ? `card:${t.card_id}` : `account:${t.account_id}`) : '',
   payee: t?.payee ?? '',
@@ -169,12 +180,15 @@ const fieldOfScreen: Record<string, string> = { account_id: 'payment', card_id: 
 // 保存・削除の途中は、ボタンを押せないようにする（二重に保存しないため）
 const sending = ref(false)
 
-async function send(action: () => Promise<unknown>, doneMessage: string): Promise<void> {
+async function send(
+  action: () => Promise<{ date: string } | void>,
+  doneMessage: string,
+): Promise<void> {
   sending.value = true
   try {
-    await action()
+    const saved = await action()
     showToast(doneMessage)
-    emit('saved')
+    emit('saved', saved ? saved.date : null)
   } catch (e) {
     const error = asApiError(e)
     const result: Record<string, string> = {}

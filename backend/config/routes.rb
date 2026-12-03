@@ -10,8 +10,10 @@ Rails.application.routes.draw do
     # ログイン（API-14〜16）。ログインしている状態は1つだけなので、番号の付かない形（resource）にする
     resource :session, only: %i[show create destroy]
 
-    # 収支（API-01〜04）
-    resources :transactions, only: %i[index create update destroy]
+    # 収支（API-01〜04、まとめて消す API-66）
+    resources :transactions, only: %i[index create update destroy] do
+      post :bulk_destroy, on: :collection
+    end
 
     # CSV 取り込み（API-05・06）。① 読み込む（保存しない）は /preview
     resources :csv_imports, only: %i[create] do

@@ -6,13 +6,20 @@ import { computed, onMounted, ref, watch } from 'vue'
 import KakeiboTabs from '@/components/KakeiboTabs.vue'
 import MemberSwitch from '@/components/MemberSwitch.vue'
 import MonthSwitcher from '@/components/MonthSwitcher.vue'
+import { confirmDialog } from '@/components/useConfirm'
 import { filters } from '@/components/useFilters'
+import { showToast } from '@/components/useToast'
 import { asApiError } from '@/api/client'
 import { fetchCategories } from '@/api/settings'
-import { fetchTransactions, type TransactionRecord } from '@/api/transactions'
+import {
+  bulkDeleteTransactions,
+  fetchTransactions,
+  type TransactionRecord,
+} from '@/api/transactions'
 import { sourceLabels } from '@/types/codes'
 import type { Category } from '@/types/models'
-import { formatYen } from '@/utils/format'
+import { monthOf } from '@/utils/date'
+import { formatMonth, formatYen } from '@/utils/format'
 import TransactionFormDialog from './TransactionFormDialog.vue'
 
 const categoryId = ref(0)
@@ -35,6 +42,8 @@ async function load(): Promise<void> {
     const list = await fetchTransactions(filters.month, filters.memberId)
     if (count !== loadCount) return
     transactions.value = list
+    // 消えた収支は、選択からも外す
+    selectedIds.value = selectedIds.value.filter((id) => list.some((t) => t.id === id))
     loadError.value = ''
   } catch (e) {
     if (count === loadCount) loadError.value = asApiError(e).message
@@ -91,9 +100,67 @@ function openEdit(t: TransactionRecord): void {
   dialogOpen.value = true
 }
 
-/** 保存・削除したら、閉じて一覧を読み込み直す */
-function onSaved(): void {
+// ---- 選んでまとめて消す（API-66） ----
+const selectedIds = ref<number[]>([])
+const deleting = ref(false)
+
+const isSelected = (id: number) => selectedIds.value.includes(id)
+
+function toggle(id: number): void {
+  selectedIds.value = isSelected(id)
+    ? selectedIds.value.filter((x) => x !== id)
+    : [...selectedIds.value, id]
+}
+
+/** 「すべて選ぶ」は、いま表示されている行（絞り込んだ分）だけ */
+const allSelected = computed(
+  () => rows.value.length > 0 && rows.value.every((t) => isSelected(t.id)),
+)
+
+function toggleAll(): void {
+  selectedIds.value = allSelected.value ? [] : rows.value.map((t) => t.id)
+}
+
+// 月・名義・絞り込みを変えたら、選択を外す（見えていない行を消してしまわないように）
+watch(
+  () => [filters.month, filters.memberId, categoryId.value, payeeQuery.value],
+  () => {
+    selectedIds.value = []
+  },
+)
+
+async function deleteSelected(): Promise<void> {
+  const ids = selectedIds.value
+  if (!ids.length) return
+  const ok = await confirmDialog(`${ids.length}件の収支を消しますか？\n消すと元に戻せません。`, {
+    okLabel: '消す',
+    danger: true,
+  })
+  if (!ok) return
+  deleting.value = true
+  try {
+    const result = await bulkDeleteTransactions(ids)
+    selectedIds.value = []
+    showToast(`${result.deleted_count}件を消しました`)
+  } catch (e) {
+    showToast(asApiError(e).message)
+  } finally {
+    deleting.value = false
+    await load()
+  }
+}
+
+/**
+ * 保存・削除したら、閉じて一覧を読み込み直す。
+ * 保存した収支が、いま見ている月と違う月なら、その月に切り替える（保存したものが見えるように）
+ */
+function onSaved(date: string | null): void {
   dialogOpen.value = false
+  if (date && monthOf(date) !== filters.month) {
+    filters.month = monthOf(date) // 月が変わると、一覧は自動で読み込み直す
+    showToast(`保存しました（${formatMonth(filters.month)}の一覧に切り替えました）`)
+    return
+  }
   void load()
 }
 
@@ -146,29 +213,43 @@ const categoryText = (t: TransactionRecord) =>
 
   <p v-if="loading && !transactions.length" class="sub-text">読み込み中…</p>
   <p v-else-if="loadError" class="field-error" role="alert">{{ loadError }}</p>
-  <ul v-else-if="rows.length" class="list">
-    <li v-for="t in rows" :key="t.id">
-      <button type="button" class="list-row" @click="openEdit(t)">
-        <span class="row-main">
-          <span class="row-top">
-            <span class="date">{{ shortDate(t.date) }}</span>
-            <span class="payee">{{ t.payee || '（支出先なし）' }}</span>
-            <span v-if="t.source !== 'manual'" class="badge">{{ sourceLabels[t.source] }}</span>
+  <template v-else-if="rows.length">
+    <label class="select-all">
+      <input type="checkbox" :checked="allSelected" @change="toggleAll" />
+      すべて選ぶ（表示中の {{ rows.length }}件）
+    </label>
+    <ul class="list">
+      <li v-for="t in rows" :key="t.id" class="select-row">
+        <label class="row-check">
+          <input
+            type="checkbox"
+            :checked="isSelected(t.id)"
+            :aria-label="`${shortDate(t.date)} ${t.payee || '支出先なし'}を選ぶ`"
+            @change="toggle(t.id)"
+          />
+        </label>
+        <button type="button" class="list-row" @click="openEdit(t)">
+          <span class="row-main">
+            <span class="row-top">
+              <span class="date">{{ shortDate(t.date) }}</span>
+              <span class="payee">{{ t.payee || '（支出先なし）' }}</span>
+              <span v-if="t.source !== 'manual'" class="badge">{{ sourceLabels[t.source] }}</span>
+            </span>
+            <span class="sub-text">{{ categoryText(t) }} ・ {{ t.payment_label }}</span>
           </span>
-          <span class="sub-text">{{ categoryText(t) }} ・ {{ t.payment_label }}</span>
-        </span>
-        <span
-          class="amount"
-          :class="{
-            income: t.kind === 'income',
-            'danger-text': t.kind === 'expense' && t.amount < 0,
-          }"
-        >
-          {{ t.kind === 'income' ? '+' : '' }}{{ formatYen(t.amount) }}
-        </span>
-      </button>
-    </li>
-  </ul>
+          <span
+            class="amount"
+            :class="{
+              income: t.kind === 'income',
+              'danger-text': t.kind === 'expense' && t.amount < 0,
+            }"
+          >
+            {{ t.kind === 'income' ? '+' : '' }}{{ formatYen(t.amount) }}
+          </span>
+        </button>
+      </li>
+    </ul>
+  </template>
   <div v-else class="card empty">
     <p>この条件に合う収支はありません。</p>
     <button type="button" class="primary" @click="openNew">＋ 追加する</button>
@@ -178,7 +259,17 @@ const categoryText = (t: TransactionRecord) =>
     <RouterLink to="/transactions/import" class="button csv-link">CSV 取り込み</RouterLink>
   </div>
 
-  <button type="button" class="fab" aria-label="収支を追加" @click="openNew">＋</button>
+  <!-- 1件以上選んだら、画面の下に出す（収支を追加する＋ボタンの代わり） -->
+  <div v-if="selectedIds.length" class="card selection-bar" role="region" aria-label="選んだ収支">
+    <span>{{ selectedIds.length }}件を選択中</span>
+    <span class="selection-buttons">
+      <button type="button" :disabled="deleting" @click="selectedIds = []">選択をやめる</button>
+      <button type="button" class="danger" :disabled="deleting" @click="deleteSelected">
+        まとめて削除
+      </button>
+    </span>
+  </div>
+  <button v-else type="button" class="fab" aria-label="収支を追加" @click="openNew">＋</button>
 
   <TransactionFormDialog
     v-if="dialogOpen"
@@ -235,6 +326,67 @@ const categoryText = (t: TransactionRecord) =>
 
 .bottom-actions {
   margin: 16px 0 88px;
+}
+
+.select-all {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  margin-bottom: 4px;
+  font-size: 14px;
+}
+
+.select-all input,
+.row-check input {
+  width: 20px;
+  height: 20px;
+  min-height: auto;
+}
+
+.select-row {
+  display: flex;
+  align-items: stretch;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.select-row:last-child {
+  border-bottom: none;
+}
+
+.select-row .list-row {
+  flex: 1;
+  min-width: 0;
+  border-bottom: none;
+}
+
+/* チェックボックスは、指で押しやすいよう 44px の幅を取る */
+.row-check {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  flex-shrink: 0;
+  padding-left: 8px;
+  cursor: pointer;
+}
+
+.selection-bar {
+  position: sticky;
+  bottom: 16px;
+  z-index: 40;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 16px;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 15%);
+}
+
+.selection-buttons {
+  display: flex;
+  gap: 8px;
 }
 
 .csv-link {
