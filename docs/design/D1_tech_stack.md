@@ -46,7 +46,7 @@
 | サーバー | Solid Queue（Rails の標準機能） | 毎日決まった時刻の処理：メール通知、固定費の自動記録、バックアップ | F-08, F-23, NF-20, NF-21 |
 | サーバー | Action Mailer（Rails の標準機能） | Gmail でメールを送る | F-23, NF-18 |
 | サーバー | Active Storage（Rails の標準機能） | 保険の PDF を保存する | F-20, NF-22 |
-| サーバー | CSV（Ruby の標準機能） | 楽天カードの CSV を、文字化けさせずに読む | F-01, NF-11 |
+| サーバー | CSV（Ruby の標準機能） | 楽天カードの CSV を、文字化けさせずに読む。Ruby 3.4 からは Gemfile に書いて使う | F-01, NF-11 |
 
 ## 決まりごと
 
@@ -78,3 +78,4 @@
 | 2026-12-01 | 使う主な道具に Terraform を追加 | D-9 で AWS の作り方が決まったため |
 | 2026-12-01 | TypeScript を 6.0 系に決めた | 画面モックを作り始めたときに、typescript-eslint が TypeScript 7 に対応していないと分かったため（D-7 3-1） |
 | 2026-12-02 | 使う主な道具に Brakeman・bundler-audit を追加 | 本番のアプリの段階1（Issue #9）で、Rails の標準で入るこの2つを、家計のデータを扱うので残すと決めたため |
+| 2026-12-03 | CSV を Gemfile に書いて使うことを追記 | 本番のアプリの段階6（Issue #19）で、Ruby 3.4 から Gemfile に書かないと Rails から使えないと分かったため |
