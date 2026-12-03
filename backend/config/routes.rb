@@ -7,6 +7,9 @@ Rails.application.routes.draw do
   namespace :api do
     get "health", to: "health#show"
 
+    # ログイン（API-14〜16）。ログインしている状態は1つだけなので、番号の付かない形（resource）にする
+    resource :session, only: %i[show create destroy]
+
     # 上のどれにも当たらない /api/ の住所は 404（D-4 1-5）
     match "*path", to: "errors#not_found", via: :all
   end

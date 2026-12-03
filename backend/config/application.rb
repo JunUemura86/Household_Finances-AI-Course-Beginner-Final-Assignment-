@@ -46,5 +46,19 @@ module HouseholdFinances
 
     # エラーメッセージなどは日本語にする（NF-12）。文言は config/locales/ja.yml に書く
     config.i18n.default_locale = :ja
+
+    # ログインの入館証（Cookie）を使う（D-4 1-4）。API モードは標準では Cookie を扱わないので足す
+    # - expire_after：最後に使ってから30日間有効（NF-15）。使うたびに期限が延びる
+    # - httponly：画面のプログラム（JavaScript）から読めないようにする
+    # - same_site: :lax：ほかのサイトから送られた依頼には、入館証を付けない
+    # - secure：HTTPS のときだけ送る。AWS のときだけ APP_HTTPS=true にする（D-9 2-4）
+    config.session_store :cookie_store,
+                         key: "_household_finances_session",
+                         expire_after: 30.days,
+                         httponly: true,
+                         same_site: :lax,
+                         secure: ENV["APP_HTTPS"] == "true"
+    config.middleware.use ActionDispatch::Cookies
+    config.middleware.use config.session_store, config.session_options
   end
 end
