@@ -1,0 +1,12 @@
+{
+  "ignored_warnings": [
+    {
+      "warning_type": "Mass Assignment",
+      "fingerprint": "0c821d72541df6ec9070d5f7208d3d25cc39135ff75d5a2ef3de85ac23ca79fd",
+      "file": "app/controllers/api/transactions_controller.rb",
+      "code": "params.permit(:date, :kind, :amount, :payee, :account_id, :card_id, :memo)",
+      "note": "収支の支払いの口座（account_id）を選ぶのは、この項目の本来の使い方。使う人は家族だけで、口座はすべて同じ家計のもの。存在しない口座・消した口座を選べないことは Transaction のチェックで確かめている（段階5、利用者の確認済み）"
+    }
+  ],
+  "brakeman_version": "ignore-file"
+}
