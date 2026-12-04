@@ -74,6 +74,17 @@ class ApplicationController < ActionController::API
     nil
   end
 
+  # 名義の指定（例：?member_id=1）。付いていなければ nil（夫婦合計）。
+  # 数でなければ 422 を返して false（呼んだ側は false なら何もせずに終わる）
+  def member_param
+    value = params[:member_id].presence
+    return nil if value.nil?
+
+    Integer(value.to_s, 10, exception: false).tap do |id|
+      render_field_error("member_id", "名義を正しく指定してください") if id.nil?
+    end || false
+  end
+
   # field が nil なら、項目に結び付かない間違い（field を付けない）
   def render_field_error(field, message)
     render json: { errors: [ { field:, message: }.compact ] }, status: :unprocessable_content

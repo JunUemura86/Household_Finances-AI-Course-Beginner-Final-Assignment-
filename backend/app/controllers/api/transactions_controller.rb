@@ -9,13 +9,11 @@ class Api::TransactionsController < ApplicationController
   def index
     first_day = month_param or return
 
-    member_id = params[:member_id].presence
-    if member_id && Integer(member_id, exception: false).nil?
-      return render_field_error("member_id", "名義を正しく指定してください")
-    end
+    member_id = member_param
+    return if member_id == false
 
     transactions = with_details(Transaction.where(date: first_day..first_day.end_of_month))
-    transactions = of_member(transactions, member_id.to_i) if member_id
+    transactions = of_member(transactions, member_id) if member_id
     render json: { month: params[:month],
                    transactions: transactions.order(date: :desc, id: :desc).map { |t| transaction_json(t) } }
   end

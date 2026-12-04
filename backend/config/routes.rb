@@ -26,6 +26,10 @@ Rails.application.routes.draw do
     # 予算（API-08・09）。予算は月ごとにまとめて保存するので、番号の付かない形（resource）にする
     resource :budgets, only: %i[show update]
 
+    # 資産・月末残高（API-18〜20）
+    resource :assets, only: %i[show]
+    resource :balances, only: %i[show update]
+
     # 名義・口座・カード（API-21〜29）。1件を見る API（show）は画面が使わないので作らない
     resources :members, only: %i[index]
     resources :accounts, only: %i[index create update destroy]
