@@ -30,6 +30,16 @@ class Transaction < ApplicationRecord
   # 金額の間違いが先に分かるよう、費目のチェックは最後にする
   validate :items_must_be_valid
 
+  # 支出の、費目ごとの合計（{ 費目の番号 => 金額 }）。費目に分けた金額（computed_item_amounts）で足す（T-11）
+  # 予算（API-08）・レポート（API-07）で使う。scope は数える収支（例：その月の収支）
+  def self.spent_by_category(scope)
+    scope.expense.includes(:transaction_items).each_with_object(Hash.new(0)) do |transaction, totals|
+      transaction.items.zip(transaction.computed_item_amounts).each do |item, amount|
+        totals[item.category_id] += amount
+      end
+    end
+  end
+
   # 費目を、画面から届いた並びのとおりに付け直す（D-4 4-3）
   # list：[{ category_id: 1, amount: nil }, { category_id: 3, amount: 1000 }]。1つ目が「最初の費目」
   # - すでに付いている費目は、その行を使い回す（消した費目でも、そのまま残せるように）

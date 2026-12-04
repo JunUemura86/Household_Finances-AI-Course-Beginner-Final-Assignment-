@@ -47,8 +47,4 @@ class Api::CsvImportsController < ApplicationController
     render_field_error("card_id", "カードを選んでください（使用中の楽天カードだけ取り込めます）")
     nil
   end
-
-  def render_field_error(field, message)
-    render json: { errors: [ { field:, message: } ] }, status: :unprocessable_content
-  end
 end

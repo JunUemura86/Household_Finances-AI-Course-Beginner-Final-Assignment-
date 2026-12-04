@@ -6,6 +6,13 @@
       "file": "app/controllers/api/transactions_controller.rb",
       "code": "params.permit(:date, :kind, :amount, :payee, :account_id, :card_id, :memo)",
       "note": "収支の支払いの口座（account_id）を選ぶのは、この項目の本来の使い方。使う人は家族だけで、口座はすべて同じ家計のもの。存在しない口座・消した口座を選べないことは Transaction のチェックで確かめている（段階5、利用者の確認済み）"
+    },
+    {
+      "warning_type": "Mass Assignment",
+      "fingerprint": "a052807f5bf0ad19d88a52a0f1ebc5c9ab130c940d0532630e599daf0cab7c40",
+      "file": "app/controllers/api/recurrings_controller.rb",
+      "code": "params.permit(:name, :amount, :category_id, :account_id, :cycle_months, :pay_day, :start_month, :end_month)",
+      "note": "固定費の引き落とし口座（account_id）を選ぶのは、この項目の本来の使い方。使う人は家族だけで、口座はすべて同じ家計のもの。存在しない口座・消した口座を選べないことは Recurring のチェックで確かめている（段階7、利用者の確認済み）"
     }
   ],
   "brakeman_version": "ignore-file"

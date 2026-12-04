@@ -1,38 +1,50 @@
 <script setup lang="ts">
-// SC-07 固定費（F-07）：口座から引き落とされる固定費の一覧
+// SC-07 固定費（F-07、D-4 2-5）：口座から引き落とされる固定費の一覧
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import KakeiboTabs from '@/components/KakeiboTabs.vue'
-import { loanPaymentIn, mockDb } from '@/mock/data'
-import { accountLabel } from '@/mock/api'
-import type { Recurring } from '@/types/models'
-import { monthOf, today } from '@/utils/date'
+import { asApiError } from '@/api/client'
+import { fetchRecurrings, type RecurringRecord } from '@/api/recurrings'
 import { formatYen } from '@/utils/format'
 import RecurringFormDialog from './RecurringFormDialog.vue'
 
 const router = useRouter()
 const dialogOpen = ref(false)
-const editing = ref<Recurring | null>(null)
+const editing = ref<RecurringRecord | null>(null)
+
+// ---- 読み込み ----
+const recurrings = ref<RecurringRecord[]>([])
+const loading = ref(true)
+const loadError = ref('')
+
+async function load(): Promise<void> {
+  try {
+    recurrings.value = await fetchRecurrings()
+    loadError.value = ''
+  } catch (e) {
+    loadError.value = asApiError(e).message
+  } finally {
+    loading.value = false
+  }
+}
+void load()
 
 /** 「毎月27日」「毎年4月10日」「3か月ごと 31日」のように表す */
-function cycleText(r: Recurring): string {
+function cycleText(r: RecurringRecord): string {
   const day = r.pay_day >= 31 ? '月末' : `${r.pay_day}日`
   if (r.cycle_months === 1) return `毎月${day}`
   if (r.cycle_months === 12) return `毎年${Number(r.start_month.slice(5))}月${day}`
   return `${r.cycle_months}か月ごと ${day}`
 }
 
-function amountText(r: Recurring): string {
-  if (r.loan_id) {
-    const loan = mockDb.loans.find((l) => l.id === r.loan_id)
-    // ローンから作られた固定費は、今月の返済予定額を出す
-    return loan ? `${formatYen(loanPaymentIn(loan, monthOf(today())))}（返済予定額）` : '返済予定額'
-  }
+/** ローンから作られた固定費は、その月の返済予定額を使う（金額はローンの計算ができる段階10から出す） */
+function amountText(r: RecurringRecord): string {
+  if (r.loan_id) return '返済予定額'
   return formatYen(r.amount ?? 0)
 }
 
 /** 保険・ローンから作られた固定費は、ここでは直せない。その保険・ローンの画面に移る */
-function open(r: Recurring): void {
+function open(r: RecurringRecord): void {
   if (r.insurance_id) {
     void router.push(`/insurances/${r.insurance_id}`)
   } else if (r.loan_id) {
@@ -47,6 +59,12 @@ function openNew(): void {
   editing.value = null
   dialogOpen.value = true
 }
+
+/** 保存・削除したら、閉じて一覧を読み込み直す */
+function onSaved(): void {
+  dialogOpen.value = false
+  void load()
+}
 </script>
 
 <template>
@@ -57,8 +75,10 @@ function openNew(): void {
     CSV の取り込みで記録します。
   </p>
 
-  <ul v-if="mockDb.recurrings.length" class="list">
-    <li v-for="r in mockDb.recurrings" :key="r.id">
+  <p v-if="loading" class="sub-text">読み込み中…</p>
+  <p v-else-if="loadError" class="field-error" role="alert">{{ loadError }}</p>
+  <ul v-else-if="recurrings.length" class="list">
+    <li v-for="r in recurrings" :key="r.id">
       <button type="button" class="list-row" @click="open(r)">
         <span class="row-main">
           <span class="row-top">
@@ -66,7 +86,9 @@ function openNew(): void {
             <span v-if="r.insurance_id" class="badge">保険から</span>
             <span v-if="r.loan_id" class="badge">ローンから</span>
           </span>
-          <span class="sub-text">{{ cycleText(r) }} ・ {{ accountLabel(r.account_id) }}</span>
+          <span class="sub-text"
+            >{{ cycleText(r) }} ・ {{ r.account_label }} ・ {{ r.category_name }}</span
+          >
         </span>
         <span class="amount">{{ amountText(r) }}</span>
       </button>
@@ -80,7 +102,12 @@ function openNew(): void {
 
   <button type="button" class="fab" aria-label="固定費を追加" @click="openNew">＋</button>
 
-  <RecurringFormDialog v-if="dialogOpen" :recurring="editing" @close="dialogOpen = false" />
+  <RecurringFormDialog
+    v-if="dialogOpen"
+    :recurring="editing"
+    @close="dialogOpen = false"
+    @saved="onSaved"
+  />
 </template>
 
 <style scoped>

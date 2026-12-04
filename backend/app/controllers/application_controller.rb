@@ -64,6 +64,21 @@ class ApplicationController < ActionController::API
     render json: { errors: }, status: :unprocessable_content
   end
 
+  # 年月の指定（例：?month=2026-11）を、その月の1日の日付にする。正しくなければ 422 を返して nil
+  MONTH_FORMAT = /\A\d{4}-(0[1-9]|1[0-2])\z/
+  def month_param
+    month = params[:month].to_s
+    return Date.strptime(month, "%Y-%m") if month.match?(MONTH_FORMAT)
+
+    render_field_error("month", "月を正しく指定してください")
+    nil
+  end
+
+  # field が nil なら、項目に結び付かない間違い（field を付けない）
+  def render_field_error(field, message)
+    render json: { errors: [ { field:, message: }.compact ] }, status: :unprocessable_content
+  end
+
   def json_field_name(record, attribute)
     association = record.class.reflect_on_association(attribute)
     association&.belongs_to? ? association.foreign_key.to_s : attribute.to_s
