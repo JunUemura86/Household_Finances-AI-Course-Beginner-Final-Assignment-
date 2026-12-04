@@ -20,6 +20,9 @@ Rails.application.routes.draw do
       post :preview, on: :collection
     end
 
+    # 固定費（API-10〜13）
+    resources :recurrings, only: %i[index create update destroy]
+
     # 予算（API-08・09）。予算は月ごとにまとめて保存するので、番号の付かない形（resource）にする
     resource :budgets, only: %i[show update]
 

@@ -16,7 +16,7 @@ class Recurring < ApplicationRecord
   validates :name, presence: true, length: { maximum: 255 }
   # ローンから作られた固定費は空（その月の返済予定額を使う）。それ以外は必須（要件定義書 T-10）
   validates :amount, presence: true, unless: :loan_id?
-  validates :amount, numericality: { only_integer: true }, allow_nil: true
+  validates :amount, numericality: { only_integer: true, greater_than: 0 }, allow_nil: true
   validates :insurance_id, uniqueness: true, allow_nil: true
   validates :loan_id, uniqueness: true, allow_nil: true
   validates :cycle_months, presence: true, numericality: { only_integer: true, greater_than_or_equal_to: 1 }
@@ -27,12 +27,24 @@ class Recurring < ApplicationRecord
   validates :is_active, inclusion: { in: [ true, false ] }
   validate :category_must_be_expense
   validate :end_month_must_not_be_before_start_month
+  validate :selections_must_be_active
+
+  # 保険・ローンから作られた固定費か（その保険・ローンの画面で直す：D-4 2-5）
+  def linked?
+    insurance_id.present? || loan_id.present?
+  end
 
   private
 
   # 固定費は支出だけ（要件定義書 T-10）
   def category_must_be_expense
     errors.add(:category, :must_be_expense) if category && !category.expense?
+  end
+
+  # 新しく選ぶ費目・口座は、使用中のものだけ。すでに付いている非表示のものは、直すときもそのまま残せる
+  def selections_must_be_active
+    errors.add(:category, :inactive) if category && category_id_changed? && !category.is_active
+    errors.add(:account, :inactive) if account && account_id_changed? && !account.is_active
   end
 
   def end_month_must_not_be_before_start_month

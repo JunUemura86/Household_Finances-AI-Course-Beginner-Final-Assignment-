@@ -74,8 +74,9 @@ class ApplicationController < ActionController::API
     nil
   end
 
+  # field が nil なら、項目に結び付かない間違い（field を付けない）
   def render_field_error(field, message)
-    render json: { errors: [ { field:, message: } ] }, status: :unprocessable_content
+    render json: { errors: [ { field:, message: }.compact ] }, status: :unprocessable_content
   end
 
   def json_field_name(record, attribute)
