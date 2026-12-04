@@ -1,19 +1,27 @@
 <script setup lang="ts">
-// 固定費の追加・編集（SC-07 の上に重ねて表示）（F-07）
-import { reactive, ref } from 'vue'
+// 固定費の追加・編集（SC-07 の上に重ねて表示）（F-07、D-4 2-5）
+// 入力の確かめはサーバーが行い、間違いは項目の横に出す（D-4 1-5）
+import { computed, onMounted, reactive, ref } from 'vue'
 import BaseDialog from '@/components/BaseDialog.vue'
 import { confirmDialog } from '@/components/useConfirm'
 import { showToast } from '@/components/useToast'
-import { mockDb, nextId } from '@/mock/data'
-import { activeAccounts, expenseCategories } from '@/mock/api'
-import type { Recurring } from '@/types/models'
+import { asApiError } from '@/api/client'
+import {
+  createRecurring,
+  deleteRecurring,
+  updateRecurring,
+  type RecurringInput,
+  type RecurringRecord,
+} from '@/api/recurrings'
+import { fetchAccounts, fetchCategories } from '@/api/settings'
+import type { Account, Category } from '@/types/models'
 import { monthOf, today } from '@/utils/date'
 import { preventImeEnter } from '@/utils/ime'
 import { parseInteger } from '@/utils/number'
 import { vHalfWidthNumber } from '@/components/halfWidthNumber'
 
-const props = defineProps<{ recurring: Recurring | null }>()
-const emit = defineEmits<{ close: [] }>()
+const props = defineProps<{ recurring: RecurringRecord | null }>()
+const emit = defineEmits<{ close: []; saved: [] }>()
 
 const r = props.recurring
 const cycleChoice = (months: number) => (months === 1 || months === 12 ? String(months) : 'n')
@@ -31,59 +39,100 @@ const form = reactive({
 })
 const errors = ref<Record<string, string>>({})
 
-// 全角の数字でも読める
-const isInt = (text: string) => (parseInteger(text) ?? -1) >= 0
-const toInt = (text: string) => parseInteger(text) ?? 0
+// ---- 選択肢の読み込み（段階4の設定の API） ----
+const categories = ref<Category[]>([])
+const accounts = ref<Account[]>([])
+const loading = ref(true)
 
-function validate(): boolean {
-  const e: Record<string, string> = {}
-  if (!form.name.trim()) e.name = '名前を入力してください'
-  if (!isInt(form.amountText) || toInt(form.amountText) <= 0)
-    e.amount = '金額を数字で入力してください'
-  if (form.category_id === 0) e.category = '費目を選んでください'
-  if (form.account_id === 0) e.account = '引き落とし口座を選んでください'
-  if (form.cycle === 'n' && (!isInt(form.cycleMonthsText) || toInt(form.cycleMonthsText) < 1))
-    e.cycle = '何か月ごとかを数字で入力してください'
-  if (!isInt(form.payDayText) || toInt(form.payDayText) < 1 || toInt(form.payDayText) > 31)
-    e.payDay = '支払い日は 1〜31 で入力してください'
-  if (!form.start_month) e.start = '開始月を入力してください'
-  if (form.end_month && form.end_month < form.start_month)
-    e.end = '終了月は開始月より後にしてください'
-  errors.value = e
-  return Object.keys(e).length === 0
+onMounted(async () => {
+  try {
+    const [categoryList, accountList] = await Promise.all([fetchCategories(), fetchAccounts()])
+    categories.value = categoryList.filter((c) => c.kind === 'expense')
+    accounts.value = accountList
+  } catch (e) {
+    errors.value = { form: asApiError(e).message }
+  } finally {
+    loading.value = false
+  }
+})
+
+// 使用中のものを出す。この固定費にすでに付いている消した費目・口座も、そのまま選べるように出す
+const categoryOptions = computed(() => {
+  const options = categories.value.map((c) => ({ id: c.id, name: c.name }))
+  if (r && !options.some((c) => c.id === r.category_id)) {
+    options.push({ id: r.category_id, name: r.category_name })
+  }
+  return options
+})
+
+const accountOptions = computed(() => {
+  const options = accounts.value.map((a) => ({ id: a.id, label: `${a.bank_name} ${a.label}` }))
+  if (r && !options.some((a) => a.id === r.account_id)) {
+    options.push({ id: r.account_id, label: r.account_label })
+  }
+  return options
+})
+
+/** 空なら null、数として読めればその数、読めなければ入力した文字のまま（サーバーに間違いを返してもらう） */
+const toNumber = (text: string): number | string | null =>
+  parseInteger(text) ?? (text.trim() || null)
+
+function toInput(): RecurringInput {
+  return {
+    name: form.name.trim(),
+    amount: toNumber(form.amountText),
+    category_id: form.category_id,
+    account_id: form.account_id,
+    cycle_months: form.cycle === 'n' ? toNumber(form.cycleMonthsText) : Number(form.cycle),
+    pay_day: toNumber(form.payDayText),
+    start_month: form.start_month,
+    end_month: form.end_month || null,
+  }
+}
+
+// サーバーの項目名を、画面の欄に合わせる
+const fieldOfScreen: Record<string, string> = {
+  category_id: 'category',
+  account_id: 'account',
+  cycle_months: 'cycle',
+  pay_day: 'payDay',
+  start_month: 'start',
+  end_month: 'end',
+}
+
+// 保存・削除の途中は、ボタンを押せないようにする（二重に保存しないため）
+const sending = ref(false)
+
+async function send(action: () => Promise<unknown>, doneMessage: string): Promise<void> {
+  sending.value = true
+  try {
+    await action()
+    showToast(doneMessage)
+    emit('saved')
+  } catch (e) {
+    const result: Record<string, string> = {}
+    for (const item of asApiError(e).errors) {
+      const key = item.field ? (fieldOfScreen[item.field] ?? item.field) : 'form'
+      result[key] ??= item.message
+    }
+    errors.value = result
+  } finally {
+    sending.value = false
+  }
 }
 
 function save(): void {
-  if (!validate()) return
-  const data: Omit<Recurring, 'id'> = {
-    name: form.name.trim(),
-    amount: toInt(form.amountText),
-    category_id: form.category_id,
-    account_id: form.account_id,
-    cycle_months: form.cycle === 'n' ? toInt(form.cycleMonthsText) : Number(form.cycle),
-    pay_day: toInt(form.payDayText),
-    start_month: form.start_month,
-    end_month: form.end_month || null,
-    insurance_id: null,
-    loan_id: null,
-  }
-  const target = mockDb.recurrings.find((x) => x.id === props.recurring?.id)
-  if (target) Object.assign(target, data)
-  else mockDb.recurrings.push({ id: nextId(mockDb.recurrings), ...data })
-  showToast('保存しました')
-  emit('close')
+  const input = toInput()
+  void send(() => (r ? updateRecurring(r.id, input) : createRecurring(input)), '保存しました')
 }
 
 async function remove(): Promise<void> {
+  if (!r) return
   const ok = await confirmDialog(
     'この固定費を消しますか？\nこれまでに自動で記録された収支は残ります。',
     { okLabel: '消す', danger: true },
   )
-  if (!ok) return
-  const index = mockDb.recurrings.findIndex((x) => x.id === props.recurring?.id)
-  if (index >= 0) mockDb.recurrings.splice(index, 1)
-  showToast('消しました')
-  emit('close')
+  if (ok) await send(() => deleteRecurring(r.id), '消しました')
 }
 </script>
 
@@ -112,7 +161,7 @@ async function remove(): Promise<void> {
         <label for="rc-category">費目</label>
         <select id="rc-category" v-model.number="form.category_id">
           <option :value="0" disabled>選ぶ</option>
-          <option v-for="c in expenseCategories()" :key="c.id" :value="c.id">{{ c.name }}</option>
+          <option v-for="c in categoryOptions" :key="c.id" :value="c.id">{{ c.name }}</option>
         </select>
         <span v-if="errors.category" class="field-error">{{ errors.category }}</span>
       </div>
@@ -121,8 +170,8 @@ async function remove(): Promise<void> {
         <label for="rc-account">引き落とし口座</label>
         <select id="rc-account" v-model.number="form.account_id">
           <option :value="0" disabled>選ぶ</option>
-          <option v-for="a in activeAccounts()" :key="a.id" :value="a.id">
-            {{ a.bank_name }} {{ a.label }}
+          <option v-for="a in accountOptions" :key="a.id" :value="a.id">
+            {{ a.label }}
           </option>
         </select>
         <span v-if="errors.account" class="field-error">{{ errors.account }}</span>
@@ -180,10 +229,13 @@ async function remove(): Promise<void> {
         <span v-if="errors.end" class="field-error">{{ errors.end }}</span>
       </div>
 
+      <p v-if="errors.form" class="field-error" role="alert">{{ errors.form }}</p>
       <div class="form-buttons">
-        <button v-if="recurring" type="button" class="danger" @click="remove">削除</button>
+        <button v-if="recurring" type="button" class="danger" :disabled="sending" @click="remove">
+          削除
+        </button>
         <span v-else />
-        <button type="submit" class="primary">保存</button>
+        <button type="submit" class="primary" :disabled="sending || loading">保存</button>
       </div>
     </form>
   </BaseDialog>

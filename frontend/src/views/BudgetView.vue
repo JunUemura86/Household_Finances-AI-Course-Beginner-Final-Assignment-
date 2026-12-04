@@ -1,62 +1,96 @@
 <script setup lang="ts">
-// SC-06 予算（F-12、F-13）：予算と使った金額。予算は家族全体で1つ
-import { computed, reactive, ref } from 'vue'
+// SC-06 予算（F-12、F-13、D-4 2-4）：予算と使った金額。予算は家族全体で1つ
+// 予算と使った金額はサーバー（API-08）から受け取り、使った割合だけ画面で計算する
+import { computed, reactive, ref, watch } from 'vue'
 import KakeiboTabs from '@/components/KakeiboTabs.vue'
 import MonthSwitcher from '@/components/MonthSwitcher.vue'
 import { filters } from '@/components/useFilters'
 import { showToast } from '@/components/useToast'
-import { mockDb } from '@/mock/data'
-import { budgetStatusOf, expenseCategories } from '@/mock/api'
+import { asApiError } from '@/api/client'
+import { fetchBudgets, saveBudgets, type BudgetRow } from '@/api/budgets'
 import { formatMonth, formatYen } from '@/utils/format'
 import { preventImeEnter } from '@/utils/ime'
-import { parseInteger, toHalfWidthNumber } from '@/utils/number'
+import { parseInteger } from '@/utils/number'
 import { vHalfWidthNumber } from '@/components/halfWidthNumber'
 
-const statuses = computed(() => budgetStatusOf(filters.month))
+// ---- 読み込み ----
+const rows = ref<BudgetRow[]>([])
+const loading = ref(true)
+const loadError = ref('')
+// 月を続けて切り替えたときに、古い返事で上書きしないよう、何回目の読み込みかを覚える
+let loadCount = 0
+
+async function load(): Promise<void> {
+  const count = ++loadCount
+  loading.value = true
+  try {
+    const list = await fetchBudgets(filters.month)
+    if (count !== loadCount) return
+    rows.value = list
+    loadError.value = ''
+  } catch (e) {
+    if (count === loadCount) loadError.value = asApiError(e).message
+  } finally {
+    if (count === loadCount) loading.value = false
+  }
+}
+
+watch(
+  () => filters.month,
+  () => {
+    editing.value = false // 編集の途中で月を変えたら、編集をやめる（別の月の予算を保存しないように）
+    void load()
+  },
+)
+void load()
+
+/** 予算を決めている費目の、予算・使った金額・使った割合 */
+const statuses = computed(() =>
+  rows.value
+    .filter((r): r is BudgetRow & { budget: number } => r.budget !== null)
+    .map((r) => ({ ...r, rate: r.budget > 0 ? Math.round((r.spent / r.budget) * 100) : 0 })),
+)
 
 // ---- 予算の編集（API-09：全部の費目をまとめて保存する） ----
 const editing = ref(false)
 const form = reactive<Record<number, { monthly: string; monthOnly: string }>>({})
 const error = ref('')
+// 保存の途中は、ボタンを押せないようにする（二重に保存しないため）
+const sending = ref(false)
 
 function startEdit(): void {
-  for (const c of expenseCategories()) {
-    const find = (target: string | null) =>
-      mockDb.budgets.find((b) => b.category_id === c.id && b.target_month === target)?.amount
-    form[c.id] = {
-      monthly: String(find(null) ?? ''),
-      monthOnly: String(find(filters.month) ?? ''),
+  for (const r of rows.value) {
+    form[r.category_id] = {
+      monthly: r.monthly === null ? '' : String(r.monthly),
+      monthOnly: r.month_only === null ? '' : String(r.month_only),
     }
   }
   error.value = ''
   editing.value = true
 }
 
-/** 空なら null、0 以上の整数ならその数、それ以外は 'error'（全角の数字でも読める） */
-const toAmount = (text: string): number | null | 'error' => {
-  if (toHalfWidthNumber(text) === '') return null
-  const n = parseInteger(text)
-  return n !== null && n >= 0 ? n : 'error'
-}
+/** 空なら null、数として読めればその数、読めなければ入力した文字のまま（サーバーに間違いを返してもらう） */
+const toAmount = (text: string): number | string | null =>
+  parseInteger(text) ?? (text.trim() || null)
 
-function save(): void {
-  const next = mockDb.budgets.filter(
-    (b) => b.target_month !== null && b.target_month !== filters.month,
-  )
-  for (const c of expenseCategories()) {
-    const monthly = toAmount(form[c.id].monthly)
-    const monthOnly = toAmount(form[c.id].monthOnly)
-    if (monthly === 'error' || monthOnly === 'error') {
-      error.value = `「${c.name}」の金額は数字で入力してください`
-      return
-    }
-    if (monthly !== null) next.push({ category_id: c.id, target_month: null, amount: monthly })
-    if (monthOnly !== null)
-      next.push({ category_id: c.id, target_month: filters.month, amount: monthOnly })
+async function save(): Promise<void> {
+  sending.value = true
+  try {
+    rows.value = await saveBudgets(
+      filters.month,
+      rows.value.map((r) => ({
+        category_id: r.category_id,
+        monthly: toAmount(form[r.category_id].monthly),
+        month_only: toAmount(form[r.category_id].monthOnly),
+      })),
+    )
+    editing.value = false
+    showToast('保存しました')
+  } catch (e) {
+    error.value = asApiError(e).message
+  } finally {
+    sending.value = false
   }
-  mockDb.budgets.splice(0, mockDb.budgets.length, ...next)
-  editing.value = false
-  showToast('保存しました')
 }
 </script>
 
@@ -71,7 +105,10 @@ function save(): void {
     予算は、<strong>毎月同じ金額</strong>が自動で使われます（一度決めれば、月ごとに入れ直す必要はありません）。特定の月だけ変えたいときは、「予算を編集」で<strong>「この月だけ」</strong>に金額を入れます。
   </p>
 
-  <template v-if="!editing">
+  <p v-if="loading && !rows.length" class="sub-text">読み込み中…</p>
+  <p v-else-if="loadError" class="field-error" role="alert">{{ loadError }}</p>
+
+  <template v-else-if="!editing">
     <ul v-if="statuses.length" class="list budgets">
       <li v-for="s in statuses" :key="s.category_id" class="budget">
         <div class="budget-top">
@@ -126,11 +163,11 @@ function save(): void {
         </tr>
       </thead>
       <tbody>
-        <tr v-for="c in expenseCategories()" :key="c.id">
+        <tr v-for="c in rows" :key="c.category_id">
           <td>{{ c.name }}</td>
           <td>
             <input
-              v-model="form[c.id].monthly"
+              v-model="form[c.category_id].monthly"
               v-half-width-number
               type="text"
               inputmode="numeric"
@@ -139,7 +176,7 @@ function save(): void {
           </td>
           <td>
             <input
-              v-model="form[c.id].monthOnly"
+              v-model="form[c.category_id].monthOnly"
               v-half-width-number
               type="text"
               inputmode="numeric"
@@ -149,10 +186,10 @@ function save(): void {
         </tr>
       </tbody>
     </table>
-    <p v-if="error" class="field-error">{{ error }}</p>
+    <p v-if="error" class="field-error" role="alert">{{ error }}</p>
     <div class="form-buttons">
-      <button type="button" @click="editing = false">やめる</button>
-      <button type="submit" class="primary">保存</button>
+      <button type="button" :disabled="sending" @click="editing = false">やめる</button>
+      <button type="submit" class="primary" :disabled="sending">保存</button>
     </div>
   </form>
 </template>
