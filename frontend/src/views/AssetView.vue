@@ -1,6 +1,6 @@
 <script setup lang="ts">
-// SC-08 資産（F-16、F-17）：資産の合計と推移、月末残高の入力
-import { computed, reactive, ref, watch } from 'vue'
+// SC-08 資産（F-16、F-17、D-4 3-3）：資産の合計と推移（API-18）、月末残高の入力（API-19・API-20）
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { Line } from 'vue-chartjs'
 import {
   CategoryScale,
@@ -15,20 +15,45 @@ import MemberSwitch from '@/components/MemberSwitch.vue'
 import { filters } from '@/components/useFilters'
 import { showToast } from '@/components/useToast'
 import { vHalfWidthNumber } from '@/components/halfWidthNumber'
-import { mockDb } from '@/mock/data'
-import { activeAccounts, assetSummaryOf, assetTrendOf, balanceOf, memberName } from '@/mock/api'
+import { asApiError } from '@/api/client'
+import {
+  fetchAssets,
+  fetchBalances,
+  saveBalances,
+  type AssetSummary,
+  type BalanceRow,
+} from '@/api/assets'
+import { fetchMembers } from '@/api/settings'
+import type { Member } from '@/types/models'
 import { addMonths, monthOf, today } from '@/utils/date'
 import { formatMonth, formatYen } from '@/utils/format'
 import { preventImeEnter } from '@/utils/ime'
-import { parseInteger, toHalfWidthNumber } from '@/utils/number'
+import { parseInteger } from '@/utils/number'
 
 ChartJS.register(LineElement, PointElement, CategoryScale, LinearScale, Tooltip)
 
 // グラフの色：レポートの「支出」と同じ、検査済みの青
 const COLOR_LINE = '#257de0'
 
-const summary = computed(() => assetSummaryOf(filters.memberId))
-const trend = computed(() => assetTrendOf(filters.memberId))
+// ---- 資産の合計と推移（API-18） ----
+const summary = ref<AssetSummary>({ as_of_month: null, total: 0, diff_from_prev: null, trend: [] })
+const trend = computed(() => summary.value.trend)
+const summaryError = ref('')
+// 名義を続けて切り替えたときに、古い返事で上書きしないよう、何回目の読み込みかを覚える
+let summaryCount = 0
+
+async function loadSummary(): Promise<void> {
+  const count = ++summaryCount
+  try {
+    const result = await fetchAssets(filters.memberId)
+    if (count !== summaryCount) return
+    summary.value = result
+    summaryError.value = ''
+  } catch (e) {
+    if (count === summaryCount) summaryError.value = asApiError(e).message
+  }
+}
+watch(() => filters.memberId, loadSummary, { immediate: true })
 
 const chartData = computed(() => ({
   labels: trend.value.map((t) => `${Number(t.month.slice(5))}月`),
@@ -71,40 +96,67 @@ const thisMonth = monthOf(today())
 // 月末残高は、次の月に入ってから入力するので、最初は先月を選んでおく
 const inputMonth = ref(addMonths(thisMonth, -1))
 const monthOptions = Array.from({ length: 12 }, (_, i) => addMonths(thisMonth, -i))
+const rows = ref<BalanceRow[]>([])
 const form = reactive<Record<number, string>>({})
 const error = ref('')
+const loadingForm = ref(true)
+// 保存の途中は、ボタンを押せないようにする（二重に保存しないため）
+const sending = ref(false)
+let formCount = 0
 
-function loadForm(): void {
-  for (const a of activeAccounts()) {
-    const value = balanceOf(a.id, inputMonth.value)
-    form[a.id] = value === null ? '' : String(value)
+/** 入力欄に、その月の残高を入れる */
+function fillForm(list: BalanceRow[]): void {
+  rows.value = list
+  for (const b of list) form[b.account_id] = b.amount === null ? '' : String(b.amount)
+}
+
+async function loadForm(): Promise<void> {
+  const count = ++formCount
+  loadingForm.value = true
+  try {
+    const list = await fetchBalances(inputMonth.value)
+    if (count !== formCount) return
+    fillForm(list)
+    error.value = ''
+  } catch (e) {
+    if (count === formCount) error.value = asApiError(e).message
+  } finally {
+    if (count === formCount) loadingForm.value = false
   }
-  error.value = ''
 }
 watch(inputMonth, loadForm, { immediate: true })
 
-function save(): void {
-  for (const a of activeAccounts()) {
-    const text = form[a.id]
-    if (toHalfWidthNumber(text) !== '' && (parseInteger(text) ?? -1) < 0) {
-      error.value = `「${a.bank_name} ${a.label}」の残高は数字で入力してください`
-      return
-    }
+// 口座の名義（夫・妻）の表示
+const members = ref<Member[]>([])
+onMounted(async () => {
+  try {
+    members.value = await fetchMembers()
+  } catch {
+    // 読めなくても入力はできる（名義の表示がなくなるだけ）
   }
-  for (const a of activeAccounts()) {
-    const index = mockDb.balances.findIndex(
-      (b) => b.account_id === a.id && b.balance_month === inputMonth.value,
+})
+const memberName = (id: number) => members.value.find((m) => m.id === id)?.name ?? ''
+
+/** 空なら null、数として読めればその数、読めなければ入力した文字のまま（サーバーに間違いを返してもらう） */
+const toAmount = (text: string): number | string | null =>
+  parseInteger(text) ?? (text.trim() || null)
+
+async function save(): Promise<void> {
+  sending.value = true
+  try {
+    const list = await saveBalances(
+      inputMonth.value,
+      rows.value.map((b) => ({ account_id: b.account_id, amount: toAmount(form[b.account_id]) })),
     )
-    const value = parseInteger(form[a.id])
-    if (value === null) {
-      if (index >= 0) mockDb.balances.splice(index, 1)
-    } else if (index >= 0) {
-      mockDb.balances[index].amount = value
-    } else {
-      mockDb.balances.push({ account_id: a.id, balance_month: inputMonth.value, amount: value })
-    }
+    fillForm(list)
+    error.value = ''
+    showToast('保存しました')
+    void loadSummary() // 合計とグラフも新しくする
+  } catch (e) {
+    error.value = asApiError(e).message
+  } finally {
+    sending.value = false
   }
-  showToast('保存しました')
 }
 </script>
 
@@ -120,8 +172,12 @@ function save(): void {
         >{{ formatMonth(summary.as_of_month) }}末時点</span
       >
     </h2>
+    <p v-if="summaryError" class="field-error" role="alert">{{ summaryError }}</p>
+    <p v-else-if="!summary.as_of_month" class="sub-text">
+      まだ月末残高が入っていません。下の「月末残高の入力」から入れてください。
+    </p>
     <p class="big-number">{{ formatYen(summary.total) }}</p>
-    <p class="sub-text">
+    <p v-if="summary.diff_from_prev !== null" class="sub-text">
       先月より
       <span :class="summary.diff_from_prev < 0 ? 'danger-text' : 'income'">{{
         signed(summary.diff_from_prev)
@@ -154,15 +210,19 @@ function save(): void {
       通帳を見て、月末の残高を入れます。横に先月の残高を出すので、桁の間違いに気づけます。
     </p>
 
-    <div v-for="a in activeAccounts()" :key="a.id" class="balance-row">
-      <label :for="`balance-${a.id}`" class="balance-label">
-        {{ a.bank_name }} {{ a.label }}
+    <p v-if="loadingForm && !rows.length" class="sub-text">読み込み中…</p>
+    <p v-else-if="!rows.length" class="sub-text">
+      口座がまだありません。設定の「口座・カード」で登録してください。
+    </p>
+    <div v-for="a in rows" :key="a.account_id" class="balance-row">
+      <label :for="`balance-${a.account_id}`" class="balance-label">
+        {{ a.label }}
         <span class="sub-text">（{{ memberName(a.member_id) }}）</span>
       </label>
       <div class="balance-input">
         <input
-          :id="`balance-${a.id}`"
-          v-model="form[a.id]"
+          :id="`balance-${a.account_id}`"
+          v-model="form[a.account_id]"
           v-half-width-number
           type="text"
           inputmode="numeric"
@@ -170,19 +230,14 @@ function save(): void {
         <span>円</span>
       </div>
       <span class="sub-text prev">
-        先月
-        {{
-          balanceOf(a.id, addMonths(inputMonth, -1)) === null
-            ? '未入力'
-            : formatYen(balanceOf(a.id, addMonths(inputMonth, -1)) as number)
-        }}
+        先月 {{ a.prev_amount === null ? '未入力' : formatYen(a.prev_amount) }}
       </span>
     </div>
 
-    <p v-if="error" class="field-error">{{ error }}</p>
+    <p v-if="error" class="field-error" role="alert">{{ error }}</p>
     <div class="form-buttons">
       <span />
-      <button type="submit" class="primary">保存</button>
+      <button type="submit" class="primary" :disabled="sending || !rows.length">保存</button>
     </div>
   </form>
 </template>
