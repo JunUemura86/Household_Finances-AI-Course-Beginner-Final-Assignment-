@@ -29,6 +29,13 @@ class InsurancePdfTest < ActiveSupport::TestCase
     assert_includes pdf.errors.full_messages, "ファイルはPDFを選んでください"
   end
 
+  test "名前だけ「.pdf」にした別のファイルは止める（中身で確かめる）" do
+    pdf = build_pdf(io: file_fixture("not_pdf.txt").open, filename: "偽物.pdf")
+
+    assert_not pdf.valid?
+    assert_includes pdf.errors.full_messages, "ファイルはPDFを選んでください"
+  end
+
   test "10MB を超えるファイルは止める（NF-22）" do
     big = StringIO.new("%PDF-1.4\n" + ("0" * InsurancePdf::MAX_FILE_SIZE))
     pdf = build_pdf(io: big, filename: "大きい.pdf")

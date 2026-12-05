@@ -55,6 +55,12 @@ ja:
           attributes:
             base:
               payment_account_xor_card: "支払い口座か支払いカードのどちらか一方を選んでください（一括払い済みなら空でよい）"
+              premium_category_missing: "口座から払う保険は固定費に登録するため、「保険料」という支出の費目が必要です。設定の「選択肢」で作ってください"
+            # 保障内容（coverages）は項目名を付けずに、この文だけを出す
+            coverages:
+              name_blank: "保障内容の名前を入力してください"
+              invalid_amount: "保障内容の金額は数字で入力してください"
+              too_long: "保障内容の文字が長すぎます（255文字まで）"
         notification_log:
           attributes:
             base:
@@ -186,6 +192,8 @@ ja:
         payment_card: "支払いカード"
         memo: "メモ"
         is_active: "加入中か"
+        # 保障内容のメッセージは文だけを出すので、項目名は空にする
+        coverages: ""
       insurance_coverage:
         insurance: "保険"
         name: "保障の名前"
