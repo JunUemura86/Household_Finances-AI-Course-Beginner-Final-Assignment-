@@ -12,8 +12,7 @@ class Api::TransactionsController < ApplicationController
     member_id = member_param
     return if member_id == false
 
-    transactions = with_details(Transaction.where(date: first_day..first_day.end_of_month))
-    transactions = of_member(transactions, member_id) if member_id
+    transactions = with_details(Transaction.in_month(first_day).of_member(member_id))
     render json: { month: params[:month],
                    transactions: transactions.order(date: :desc, id: :desc).map { |t| transaction_json(t) } }
   end
@@ -63,12 +62,6 @@ class Api::TransactionsController < ApplicationController
   # 一覧で、口座・カード・費目を1件ずつ読みにいかないように、まとめて読む
   def with_details(scope)
     scope.includes(:account, :card, transaction_items: :category)
-  end
-
-  # 名義で絞る（口座かカードの名義：要件定義書 ③-4）
-  def of_member(scope, member_id)
-    joined = scope.left_joins(:account, :card)
-    joined.where(accounts: { member_id: }).or(joined.where(cards: { member_id: }))
   end
 
   # API-01 の1件分の形（D-4 4-2）

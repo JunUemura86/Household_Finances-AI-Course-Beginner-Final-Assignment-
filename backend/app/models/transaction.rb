@@ -30,6 +30,25 @@ class Transaction < ApplicationRecord
   # 金額の間違いが先に分かるよう、費目のチェックは最後にする
   validate :items_must_be_valid
 
+  # その月の収支（month はその月の1日）
+  scope :in_month, ->(month) { where(date: month..month.end_of_month) }
+
+  # 名義で絞る（口座かカードの名義：要件定義書 ③-4）。member_id が nil なら絞らない（夫婦合計）
+  def self.of_member(member_id)
+    return all if member_id.nil?
+
+    joined = left_joins(:account, :card)
+    joined.where(accounts: { member_id: }).or(joined.where(cards: { member_id: }))
+  end
+
+  # 収入・支出・差額の合計（ホーム API-17・レポート API-07）
+  def self.totals(scope)
+    sums = scope.group(:kind).sum(:amount)
+    income = sums["income"].to_i
+    expense = sums["expense"].to_i
+    { income:, expense:, diff: income - expense }
+  end
+
   # 支出の、費目ごとの合計（{ 費目の番号 => 金額 }）。費目に分けた金額（computed_item_amounts）で足す（T-11）
   # 予算（API-08）・レポート（API-07）で使う。scope は数える収支（例：その月の収支）
   def self.spent_by_category(scope)
