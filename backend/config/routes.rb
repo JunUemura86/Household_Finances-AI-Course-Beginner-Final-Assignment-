@@ -38,6 +38,9 @@ Rails.application.routes.draw do
     # 開く・消すは、書類の番号だけで分かる（API-49・50）
     resources :insurance_pdfs, only: %i[show destroy]
 
+    # ローン（API-51〜55）
+    resources :loans, only: %i[index show create update destroy]
+
     # 名義・口座・カード（API-21〜29）。1件を見る API（show）は画面が使わないので作らない
     resources :members, only: %i[index]
     resources :accounts, only: %i[index create update destroy]

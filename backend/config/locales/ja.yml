@@ -61,6 +61,12 @@ ja:
               name_blank: "保障内容の名前を入力してください"
               invalid_amount: "保障内容の金額は数字で入力してください"
               too_long: "保障内容の文字が長すぎます（255文字まで）"
+        loan:
+          attributes:
+            base:
+              loan_category_missing: "返済中のローンは固定費に登録するため、「%{name}」という支出の費目が必要です。設定の「選択肢」で作ってください"
+            bonus_month_1:
+              required_for_bonus: "は、ボーナス分の残高があるときは選んでください"
         notification_log:
           attributes:
             base:
@@ -230,6 +236,7 @@ ja:
         bonus_month_1: "ボーナス返済月（1回目）"
         bonus_month_2: "ボーナス返済月（2回目）"
         is_active: "返済中か"
+        initial_rate: "起点の月の金利"
       loan_rate:
         loan: "ローン"
         start_month: "適用開始月"
