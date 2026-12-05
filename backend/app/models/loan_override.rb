@@ -5,6 +5,6 @@ class LoanOverride < ApplicationRecord
   normalizes :start_month, with: ->(date) { date.beginning_of_month }
 
   validates :start_month, presence: true, uniqueness: { scope: :loan_id }
-  validates :monthly_amount, presence: true, numericality: { only_integer: true, greater_than_or_equal_to: 0 }
+  validates :monthly_amount, presence: true, numericality: { only_integer: true, greater_than_or_equal_to: 0, allow_nil: true }
   validates :bonus_amount, numericality: { only_integer: true, greater_than_or_equal_to: 0 }, allow_nil: true
 end

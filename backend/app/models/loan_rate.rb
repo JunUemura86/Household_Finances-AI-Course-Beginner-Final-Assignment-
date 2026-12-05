@@ -6,5 +6,5 @@ class LoanRate < ApplicationRecord
 
   validates :start_month, presence: true, uniqueness: { scope: :loan_id }
   # 年利（％）。例：0.475
-  validates :rate, presence: true, numericality: { greater_than_or_equal_to: 0, less_than: 100 }
+  validates :rate, presence: true, numericality: { greater_than_or_equal_to: 0, less_than: 100, allow_nil: true }
 end

@@ -26,10 +26,11 @@ class Loan < ApplicationRecord
 
   validates :label, :lender, presence: true, length: { maximum: 255 }
   validates :original_principal, :base_balance, :base_bonus_balance,
-            presence: true, numericality: { only_integer: true, greater_than_or_equal_to: 0 }
+            presence: true, numericality: { only_integer: true, greater_than_or_equal_to: 0, allow_nil: true }
   validates :final_month, :base_month, presence: true
   validates :pay_day, presence: true,
-                      numericality: { only_integer: true, greater_than_or_equal_to: 1, less_than_or_equal_to: 31 }
+                      numericality: { only_integer: true, greater_than_or_equal_to: 1, less_than_or_equal_to: 31,
+                                      allow_nil: true }
   validates :bonus_month_1, :bonus_month_2,
             numericality: { only_integer: true, greater_than_or_equal_to: 1, less_than_or_equal_to: 12 }, allow_nil: true
   validates :five_year_rule, :is_active, inclusion: { in: [ true, false ] }

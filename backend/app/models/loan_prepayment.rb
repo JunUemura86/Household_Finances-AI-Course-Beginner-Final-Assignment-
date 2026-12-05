@@ -10,5 +10,5 @@ class LoanPrepayment < ApplicationRecord
   normalizes :paid_month, with: ->(date) { date.beginning_of_month }
 
   validates :paid_month, presence: true
-  validates :amount, presence: true, numericality: { only_integer: true, greater_than: 0 }
+  validates :amount, presence: true, numericality: { only_integer: true, greater_than: 0, allow_nil: true }
 end
