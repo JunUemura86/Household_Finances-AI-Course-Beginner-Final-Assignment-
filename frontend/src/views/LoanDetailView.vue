@@ -408,7 +408,7 @@ async function remove(): Promise<void> {
     <!-- 返済予定表 -->
     <section v-else-if="tab === 'schedule'" class="card">
       <p class="sub-text">
-        モックでは簡単な計算で表示しています（ボーナス返済は計算しません）。本番では、銀行と同じ決まりで計算します。
+        銀行と同じ決まり（ボーナス返済・5年ルールなども含む）で計算しています。銀行の返済予定表と1円ずれる月があれば、金利のタブの「返済額の上書き」で合わせてください。
       </p>
       <div class="table-wrap">
         <table class="schedule">
