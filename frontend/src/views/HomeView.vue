@@ -1,21 +1,43 @@
 <script setup lang="ts">
-// SC-01 ホーム（F-30）：今月の収支・資産の合計・予算・近づいている更新日
-import { computed } from 'vue'
+// SC-01 ホーム（F-30、D-4 3-2・4-6）：今月の収支・資産の合計・予算・近づいている更新日
+// 名義を切り替えるたびに、サーバー（API-17）からまとめて読み込む
+import { computed, ref, watch } from 'vue'
 import MemberSwitch from '@/components/MemberSwitch.vue'
 import { filters } from '@/components/useFilters'
+import { asApiError } from '@/api/client'
+import { fetchDashboard, type Dashboard } from '@/api/dashboard'
 import { notifyTypeLabels } from '@/types/codes'
-import { assetSummaryOf, budgetStatusOf, summaryOf, upcomingInsurances } from '@/mock/api'
 import { monthOf, today } from '@/utils/date'
 import { formatDate, formatMonth, formatYen } from '@/utils/format'
 
-const thisMonth = monthOf(today())
-const summary = computed(() => summaryOf(thisMonth, filters.memberId))
-const assets = computed(() => assetSummaryOf(filters.memberId))
+const dashboard = ref<Dashboard | null>(null)
+const loadError = ref('')
+// 名義を続けて切り替えたときに、古い返事で上書きしないよう、何回目の読み込みかを覚える
+let loadCount = 0
+
+async function load(): Promise<void> {
+  const count = ++loadCount
+  try {
+    const result = await fetchDashboard(filters.memberId)
+    if (count !== loadCount) return
+    dashboard.value = result
+    loadError.value = ''
+  } catch (e) {
+    if (count === loadCount) loadError.value = asApiError(e).message
+  }
+}
+watch(() => filters.memberId, load, { immediate: true })
+
+const thisMonth = computed(() => dashboard.value?.month ?? monthOf(today()))
+const summary = computed(() => dashboard.value?.summary ?? { income: 0, expense: 0, diff: 0 })
+const assets = computed(
+  () => dashboard.value?.assets ?? { as_of_month: null, total: 0, diff_from_prev: null },
+)
 // 予算は家族全体で1つなので、名義を切り替えても変わらない（F-12）
 const topBudgets = computed(() =>
-  [...budgetStatusOf(thisMonth)].sort((a, b) => b.rate - a.rate).slice(0, 3),
+  (dashboard.value?.budgets ?? []).map((b) => ({ ...b, name: b.category_name })),
 )
-const upcoming = computed(() => upcomingInsurances())
+const upcoming = computed(() => dashboard.value?.upcoming ?? [])
 
 const signed = (n: number) => (n > 0 ? `+${formatYen(n)}` : formatYen(n))
 </script>
@@ -24,6 +46,8 @@ const signed = (n: number) => (n > 0 ? `+${formatYen(n)}` : formatYen(n))
   <div class="toolbar">
     <MemberSwitch />
   </div>
+
+  <p v-if="loadError" class="field-error" role="alert">{{ loadError }}</p>
 
   <div class="grid">
     <section class="card">
@@ -48,12 +72,13 @@ const signed = (n: number) => (n > 0 ? `+${formatYen(n)}` : formatYen(n))
         >
       </h2>
       <p class="big-number">{{ formatYen(assets.total) }}</p>
-      <p class="sub-text">
+      <p v-if="assets.diff_from_prev !== null" class="sub-text">
         先月より
         <span :class="assets.diff_from_prev < 0 ? 'danger-text' : 'income'">{{
           signed(assets.diff_from_prev)
         }}</span>
       </p>
+      <p v-else-if="!assets.as_of_month" class="sub-text">まだ月末残高が入っていません。</p>
       <RouterLink to="/assets" class="more-link">資産を見る</RouterLink>
     </section>
 
