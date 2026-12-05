@@ -123,8 +123,10 @@ class LoanScheduleCalculator
       @bonus_months = bonus_months
       # 最終返済月（期間短縮型の繰上返済で早まる）。ボーナス分は、最終返済月までの最後のボーナス月
       @final = last_period_on_or_before(final_month)
-      # 1回あたりの利率にするための割合。毎月分は 1/12、ボーナス分は返済の間隔（年2回なら6か月）/12
-      @rate_factor = bonus? ? Rational(12 / bonus_months.size, 12) : Rational(1, 12)
+      # 返済の間隔（月）。毎月分は1、ボーナス分は年2回なら6・年1回なら12
+      @interval = bonus? ? 12 / bonus_months.size : 1
+      # 返済額を計算し直すときの、1回あたりの利率にするための割合
+      @rate_factor = Rational(@interval, 12)
       @payment = nil          # 返済額（元利均等・上書き）
       @principal_amount = nil # 毎回の元金（元金均等）
       @overridden = false
@@ -144,7 +146,7 @@ class LoanScheduleCalculator
       rate = annual_rate / 100 * @rate_factor
       remaining = periods_between(month, @final)
       update_payment(month, annual_rate, rate, remaining)
-      result = pay(rate, remaining)
+      result = pay(interest_rate(month, rate), remaining)
       apply_prepayments(month, rate)
       result.merge(overridden: @overridden)
     end
@@ -153,6 +155,15 @@ class LoanScheduleCalculator
 
     def bonus?
       @kind == :bonus
+    end
+
+    # 利息の計算に使う利率。ボーナス分は、前回のボーナス返済の次の月から今回までの各月の金利を、
+    # 1か月ずつ足したもの（銀行の計算に合わせる。途中で金利が変わると、その月から新しい金利になる）
+    # 例：1月・7月払いで、8〜12月が 1.125%、1月が 1.375% なら（1.125×5 ＋ 1.375×1）÷ 1200
+    def interest_rate(month, rate)
+      return rate unless bonus?
+
+      (0...@interval).sum { |back| @calc.rate_at(month.advance(months: -back)) } / 100 / 12
     end
 
     def period?(month)

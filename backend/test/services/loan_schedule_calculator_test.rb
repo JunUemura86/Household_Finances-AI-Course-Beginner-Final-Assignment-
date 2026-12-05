@@ -85,6 +85,19 @@ class LoanScheduleCalculatorTest < ActiveSupport::TestCase
     assert_equal 0, calculator.schedule.last.balance
   end
 
+  test "ボーナス分の利息は、前回のボーナス返済の次の月から今回までの各月の金利を足して計算する" do
+    # 1月・7月払い。起点は12月、8〜12月は年1.2%、1月から年1.8%に上がった
+    calculator = calc(build_loan(base: "2026-12", balance: 0, bonus_balance: 1_000_000, final: "2036-07",
+                                 bonus_months: [ 1, 7 ], rates: [ [ "2026-12", 1.2 ], [ "2027-01", 1.8 ] ]))
+    january = row(calculator, "2027-01")
+    july = row(calculator, "2027-07")
+
+    # 1月：1,000,000 ×（1.2×5 ＋ 1.8×1）÷ 1200 ＝ 6,500円（1.8% の6か月分 9,000円 ではない）
+    assert_equal 6500, january.interest
+    # 7月：2〜7月はすべて 1.8% なので、1月の返済後の残高 × 1.8% ÷ 2（1円未満は切り捨て）
+    assert_equal (january.balance * 18 / 2000), july.interest
+  end
+
   test "ボーナス返済が年1回なら、1年分の利率で計算する" do
     calculator = calc(build_loan(balance: 0, bonus_balance: 1_000_000, final: "2031-12",
                                  bonus_months: [ 12 ], rates: [ [ "2026-12", 1.2 ] ]))
