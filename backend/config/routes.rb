@@ -49,6 +49,10 @@ Rails.application.routes.draw do
     resources :loan_overrides, only: %i[update destroy]
     resources :loan_prepayments, only: %i[update destroy]
 
+    # レポート（API-07）・ホーム（API-17）。どちらも1画面分をまとめて返す
+    resource :reports, only: %i[show]
+    resource :dashboard, only: %i[show]
+
     # 名義・口座・カード（API-21〜29）。1件を見る API（show）は画面が使わないので作らない
     resources :members, only: %i[index]
     resources :accounts, only: %i[index create update destroy]

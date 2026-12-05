@@ -13,6 +13,21 @@ class Budget < ApplicationRecord
   validates :target_month, uniqueness: { scope: :category_id }
   validate :category_must_be_expense
 
+  # その月の、使用中の支出の費目ごとの予算と使った金額（API-08。ホームの API-17 でも使う）
+  # 予算を決めていない費目も返す。budget は、その月に使う予算（「この月だけ」があれば優先：T-09）。なければ nil
+  # 予算は家族全体で1つなので、使った金額は夫婦合計
+  def self.month_rows(month)
+    budgets = where(target_month: [ nil, month ]).group_by(&:category_id)
+    spent = Transaction.spent_by_category(Transaction.in_month(month))
+
+    Category.active.expense.order(:sort_order, :id).map do |category|
+      monthly = budgets[category.id]&.find { |b| b.target_month.nil? }&.amount
+      month_only = budgets[category.id]&.find { |b| b.target_month.present? }&.amount
+      { category_id: category.id, name: category.name, monthly:, month_only:,
+        budget: month_only || monthly, spent: spent[category.id] }
+    end
+  end
+
   # 「予算を編集」の内容を、まとめて保存する（API-09）
   # month：対象の月（その月の1日）
   # items：[{ category_id: 1, monthly: 60000, month_only: nil }]。空（nil・""）の予算は消す

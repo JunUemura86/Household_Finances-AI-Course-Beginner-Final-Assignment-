@@ -1,6 +1,7 @@
 <script setup lang="ts">
-// SC-05 レポート（F-10、F-11、F-32）：12か月の推移・費目ごとの支出・支出先ランキング
-import { computed } from 'vue'
+// SC-05 レポート（F-10、F-11、F-32、D-4 2-3）：12か月の推移・費目ごとの支出・支出先ランキング
+// 月・名義を切り替えるたびに、サーバー（API-07）からまとめて読み込む
+import { computed, ref, watch } from 'vue'
 import { Bar } from 'vue-chartjs'
 import {
   BarElement,
@@ -15,7 +16,8 @@ import KakeiboTabs from '@/components/KakeiboTabs.vue'
 import MemberSwitch from '@/components/MemberSwitch.vue'
 import MonthSwitcher from '@/components/MonthSwitcher.vue'
 import { filters } from '@/components/useFilters'
-import { expenseByCategory, payeeRanking, trendOf } from '@/mock/api'
+import { asApiError } from '@/api/client'
+import { fetchReport, type Report } from '@/api/dashboard'
 import { formatMonth, formatYen } from '@/utils/format'
 
 ChartJS.register(BarElement, CategoryScale, LinearScale, Tooltip, Legend)
@@ -24,7 +26,25 @@ ChartJS.register(BarElement, CategoryScale, LinearScale, Tooltip, Legend)
 const COLOR_INCOME = '#008a17'
 const COLOR_EXPENSE = '#257de0'
 
-const trend = computed(() => trendOf(filters.month, filters.memberId))
+const report = ref<Report | null>(null)
+const loadError = ref('')
+// 月・名義を続けて切り替えたときに、古い返事で上書きしないよう、何回目の読み込みかを覚える
+let loadCount = 0
+
+async function load(): Promise<void> {
+  const count = ++loadCount
+  try {
+    const result = await fetchReport(filters.month, filters.memberId)
+    if (count !== loadCount) return
+    report.value = result
+    loadError.value = ''
+  } catch (e) {
+    if (count === loadCount) loadError.value = asApiError(e).message
+  }
+}
+watch(() => [filters.month, filters.memberId], load, { immediate: true })
+
+const trend = computed(() => report.value?.trend ?? [])
 
 const chartData = computed(() => ({
   labels: trend.value.map((t) => `${Number(t.month.slice(5))}月`),
@@ -67,11 +87,11 @@ const chartOptions: ChartOptions<'bar'> = {
   },
 }
 
-const byCategory = computed(() => expenseByCategory(filters.month, filters.memberId))
+const byCategory = computed(() => report.value?.by_category ?? [])
 const categoryTotal = computed(() => byCategory.value.reduce((s, r) => s + r.amount, 0))
 const categoryMax = computed(() => Math.max(1, ...byCategory.value.map((r) => r.amount)))
 
-const ranking = computed(() => payeeRanking(filters.month, filters.memberId))
+const ranking = computed(() => report.value?.payees ?? [])
 </script>
 
 <template>
@@ -81,6 +101,8 @@ const ranking = computed(() => payeeRanking(filters.month, filters.memberId))
     <MonthSwitcher />
     <MemberSwitch />
   </div>
+
+  <p v-if="loadError" class="field-error" role="alert">{{ loadError }}</p>
 
   <section class="card section">
     <h2 class="section-title">収支の推移（{{ formatMonth(filters.month) }}までの12か月）</h2>
