@@ -1,42 +1,54 @@
 <script setup lang="ts">
-// SC-13 繰上返済の試算（F-29）：期間短縮型と返済額軽減型を比べる。結果は保存しない
-import { computed, ref } from 'vue'
+// SC-13 繰上返済の試算（F-29、D-4 3-9・4-8）：期間短縮型と返済額軽減型を比べる。結果は保存しない
+// 計算はサーバー（API-65）が行う。入力の確かめ（金額が残高以上・時期が範囲外）もサーバーが行う
+import { computed, onMounted, ref } from 'vue'
 import HelpButton from '@/components/HelpButton.vue'
 import { vHalfWidthNumber } from '@/components/halfWidthNumber'
-import { mockDb } from '@/mock/data'
-import { simulatePrepayment, type SimulationResult } from '@/mock/api'
+import { asApiError } from '@/api/client'
+import { fetchLoans, simulateLoan, type LoanListItem, type SimulationResult } from '@/api/loans'
 import { addMonths, monthOf, today } from '@/utils/date'
 import { formatMonth, formatYen } from '@/utils/format'
 import { preventImeEnter } from '@/utils/ime'
 import { parseInteger } from '@/utils/number'
 
-const activeLoans = computed(() => mockDb.loans.filter((l) => l.is_active))
-const loanId = ref(activeLoans.value[0]?.id ?? 0)
+// 試算できるのは返済中のローン
+const loans = ref<LoanListItem[]>([])
+const activeLoans = computed(() => loans.value.filter((l) => l.is_active))
+const loanId = ref(0)
 const amountText = ref('1000000')
 const month = ref(addMonths(monthOf(today()), 4))
 const result = ref<SimulationResult | null>(null)
 const error = ref('')
+const sending = ref(false)
 
-const selected = computed(() => mockDb.loans.find((l) => l.id === loanId.value))
+onMounted(async () => {
+  try {
+    loans.value = (await fetchLoans()).loans
+    loanId.value = activeLoans.value[0]?.id ?? 0
+  } catch (e) {
+    error.value = asApiError(e).message
+  }
+})
 
-function run(): void {
+const selected = computed(() => loans.value.find((l) => l.id === loanId.value))
+
+async function run(): Promise<void> {
   result.value = null
-  const amount = parseInteger(amountText.value) ?? 0
   if (!selected.value) {
     error.value = 'ローンを選んでください'
     return
   }
-  if (amount <= 0) {
-    error.value = '金額を数字で入力してください'
-    return
+  sending.value = true
+  try {
+    // 数として読めなければ入力した文字のまま送り、サーバーに間違いを返してもらう
+    const amount = parseInteger(amountText.value) ?? amountText.value.trim()
+    result.value = await simulateLoan(selected.value.id, amount, month.value)
+    error.value = ''
+  } catch (e) {
+    error.value = asApiError(e).message
+  } finally {
+    sending.value = false
   }
-  const r = simulatePrepayment(selected.value, amount, month.value)
-  if (typeof r === 'string') {
-    error.value = r
-    return
-  }
-  error.value = ''
-  result.value = r
 }
 
 const monthText = (m: string | null) => (m ? formatMonth(m) : '－')
@@ -71,10 +83,11 @@ const monthText = (m: string | null) => (m ? formatMonth(m) : '－')
       <label for="sim-month">時期</label>
       <input id="sim-month" v-model="month" type="month" />
     </div>
-    <p v-if="error" class="field-error">{{ error }}</p>
+    <p v-if="!activeLoans.length && !error" class="sub-text">返済中のローンがありません。</p>
+    <p v-if="error" class="field-error" role="alert">{{ error }}</p>
     <div class="form-buttons">
       <span />
-      <button type="submit" class="primary">試算する</button>
+      <button type="submit" class="primary" :disabled="sending || !selected">試算する</button>
     </div>
   </form>
 

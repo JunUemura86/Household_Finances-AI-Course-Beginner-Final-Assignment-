@@ -1,20 +1,32 @@
 <script setup lang="ts">
-// SC-11 ローン一覧（F-28）
-import { computed } from 'vue'
+// SC-11 ローン一覧（F-28、D-4 3-8）
+// 残高・進み具合・完済予定・残高の合計は、サーバー（API-51）が計算した値を出す
+import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import HelpButton from '@/components/HelpButton.vue'
-import { mockDb } from '@/mock/data'
-import { loanSummaryOf } from '@/mock/api'
+import { asApiError } from '@/api/client'
+import { fetchLoans, type LoanListItem } from '@/api/loans'
 import { formatYen } from '@/utils/format'
 
 const router = useRouter()
 
-const rows = computed(() => mockDb.loans.map((loan) => ({ loan, summary: loanSummaryOf(loan) })))
-
+const loans = ref<LoanListItem[]>([])
 // 残高の合計は、返済中のローンの残高を足したもの（F-28）
-const total = computed(() =>
-  rows.value.filter((r) => r.loan.is_active).reduce((s, r) => s + r.summary.balance, 0),
-)
+const total = ref(0)
+const loading = ref(true)
+const loadError = ref('')
+
+onMounted(async () => {
+  try {
+    const result = await fetchLoans()
+    loans.value = result.loans
+    total.value = result.total_balance
+  } catch (e) {
+    loadError.value = asApiError(e).message
+  } finally {
+    loading.value = false
+  }
+})
 
 const monthText = (month: string | null) =>
   month ? `${month.slice(0, 4)}/${month.slice(5, 7)}` : '－'
@@ -26,27 +38,29 @@ const monthText = (month: string | null) =>
     <strong>{{ formatYen(total) }}</strong>
   </div>
 
-  <ul v-if="rows.length" class="list">
-    <li v-for="{ loan, summary } in rows" :key="loan.id">
+  <p v-if="loading" class="sub-text">読み込み中…</p>
+  <p v-else-if="loadError" class="field-error" role="alert">{{ loadError }}</p>
+  <ul v-else-if="loans.length" class="list">
+    <li v-for="loan in loans" :key="loan.id">
       <button type="button" class="list-row loan-row" @click="router.push(`/loans/${loan.id}`)">
         <span class="loan-top">
           <strong>{{ loan.label }}</strong>
           <span v-if="!loan.is_active" class="badge ended">完済</span>
         </span>
-        <span class="loan-balance">残高 {{ formatYen(summary.balance) }}</span>
+        <span class="loan-balance">残高 {{ formatYen(loan.balance) }}</span>
         <span
           class="bar"
           role="progressbar"
-          :aria-valuenow="summary.progress_rate"
+          :aria-valuenow="loan.progress_rate"
           aria-valuemin="0"
           aria-valuemax="100"
           :aria-label="`${loan.label}の返済の進み具合`"
         >
-          <span class="bar-fill" :style="{ width: `${summary.progress_rate}%` }" />
+          <span class="bar-fill" :style="{ width: `${loan.progress_rate}%` }" />
         </span>
         <span class="loan-bottom sub-text">
-          <span>{{ summary.progress_rate }}% 返済済み</span>
-          <span>完済予定 {{ monthText(summary.payoff_month) }}</span>
+          <span>{{ loan.progress_rate }}% 返済済み</span>
+          <span>完済予定 {{ monthText(loan.payoff_month) }}</span>
         </span>
       </button>
     </li>

@@ -1,26 +1,33 @@
 <script setup lang="ts">
-// ローンの中にあるものの登録・修正・削除（SC-12 の上に重ねて表示）
+// ローンの中にあるものの登録・修正・削除（SC-12 の上に重ねて表示）（D-4 3-8）
 // 金利の変更（F-25）・返済額の上書き（F-27）・実際の繰上返済（F-34）
-import { computed, reactive, ref } from 'vue'
+// 保存・削除すると、サーバーが計算し直した詳細（API-52 と同じ形）が返ってくるので、それを詳細の画面に渡す
+import { reactive, ref } from 'vue'
 import BaseDialog from '@/components/BaseDialog.vue'
 import HelpButton from '@/components/HelpButton.vue'
 import { vHalfWidthNumber } from '@/components/halfWidthNumber'
 import { confirmDialog } from '@/components/useConfirm'
 import { showToast } from '@/components/useToast'
-import { mockDb, nextId } from '@/mock/data'
+import { asApiError } from '@/api/client'
+import {
+  createLoanItem,
+  deleteLoanItem,
+  updateLoanItem,
+  type LoanDetail,
+  type LoanItemKind,
+} from '@/api/loans'
 import type { PrepayTarget, PrepayType } from '@/types/codes'
-import type { Loan, LoanOverride, LoanPrepayment, LoanRate } from '@/types/models'
 import { monthOf, today } from '@/utils/date'
 import { preventImeEnter } from '@/utils/ime'
 import { parseInteger, toHalfWidthNumber } from '@/utils/number'
 
 const props = defineProps<{
-  loan: Loan
+  loan: LoanDetail
   kind: 'rate' | 'override' | 'prepayment'
   /** 直すときの番号。null なら新しく登録する */
   itemId: number | null
 }>()
-const emit = defineEmits<{ close: [] }>()
+const emit = defineEmits<{ close: []; saved: [loan: LoanDetail] }>()
 
 const titles = {
   rate: '金利の変更',
@@ -28,18 +35,20 @@ const titles = {
   prepayment: '繰上返済の記録',
 } as const
 
-// 作り物のデータの中の、このローンを探す（画面から受け取ったものは直接書き換えない）
-const target = computed(() => mockDb.loans.find((l) => l.id === props.loan.id) as Loan)
+/** API の住所で使う名前 */
+const apiKind: Record<typeof props.kind, LoanItemKind> = {
+  rate: 'rates',
+  override: 'overrides',
+  prepayment: 'prepayments',
+}
+
 const rate = props.loan.rates.find((r) => r.id === props.itemId)
 const override = props.loan.overrides.find((o) => o.id === props.itemId)
 const prepayment = props.loan.prepayments.find((p) => p.id === props.itemId)
 
-// 金利の最初の1行（起点の月の金利）は消せない（D-4 3-8）
+// 金利の最初の1行（起点の月の金利）は消せない（D-4 3-8。サーバーも 422 で止める）
 const isFirstRate =
-  props.kind === 'rate' &&
-  rate !== undefined &&
-  [...props.loan.rates].sort((a, b) => a.start_month.localeCompare(b.start_month))[0]?.id ===
-    rate.id
+  props.kind === 'rate' && rate !== undefined && props.loan.rates[0]?.id === rate.id
 
 const form = reactive({
   month: rate?.start_month ?? override?.start_month ?? prepayment?.paid_month ?? monthOf(today()),
@@ -56,79 +65,85 @@ const form = reactive({
 })
 const errors = ref<Record<string, string>>({})
 
-function validate(): boolean {
-  const e: Record<string, string> = {}
-  if (!form.month) e.month = '月を入力してください'
-  if (props.kind === 'rate') {
-    const value = Number(toHalfWidthNumber(form.rateText))
-    if (!form.rateText.trim() || Number.isNaN(value) || value < 0 || value > 20)
-      e.rate = '金利を 0〜20 の数字で入力してください（例：0.475）'
-  } else {
-    if ((parseInteger(form.amountText) ?? 0) <= 0) e.amount = '金額を数字で入力してください'
-    if (
-      props.kind === 'override' &&
-      toHalfWidthNumber(form.bonusText) !== '' &&
-      parseInteger(form.bonusText) === null
-    )
-      e.bonus = 'ボーナス月の加算額は数字で入力してください'
+/** 空なら null、数として読めればその数、読めなければ入力した文字のまま（サーバーに間違いを返してもらう） */
+const toNumber = (text: string): number | string | null =>
+  parseInteger(text) ?? (text.trim() || null)
+
+/** 金利は小数（例：0.475）。全角でも読めるようにしてから送る */
+const toRate = (text: string): string | null => toHalfWidthNumber(text) || null
+
+function toInput() {
+  if (props.kind === 'rate') return { start_month: form.month, rate: toRate(form.rateText) }
+  if (props.kind === 'override') {
+    return {
+      start_month: form.month,
+      monthly_amount: toNumber(form.amountText),
+      bonus_amount: toNumber(form.bonusText),
+    }
   }
-  errors.value = e
-  return Object.keys(e).length === 0
+  return {
+    paid_month: form.month,
+    amount: toNumber(form.amountText),
+    prepay_type: form.prepay_type,
+    target: form.target,
+    memo: form.memo.trim(),
+  }
+}
+
+// サーバーの項目名を、画面の欄に合わせる
+const fieldOfScreen: Record<string, string> = {
+  start_month: 'month',
+  paid_month: 'month',
+  monthly_amount: 'amount',
+  bonus_amount: 'bonus',
+}
+
+// 保存・削除の途中は、ボタンを押せないようにする（二重に保存しないため）
+const sending = ref(false)
+
+async function send(action: () => Promise<LoanDetail>, doneMessage: string): Promise<void> {
+  sending.value = true
+  try {
+    const loan = await action()
+    showToast(doneMessage)
+    emit('saved', loan)
+  } catch (e) {
+    const result: Record<string, string> = {}
+    for (const item of asApiError(e).errors) {
+      const key = item.field ? (fieldOfScreen[item.field] ?? item.field) : 'form'
+      result[key] ??= item.message
+    }
+    errors.value = result
+  } finally {
+    sending.value = false
+  }
 }
 
 function save(): void {
-  if (!validate()) return
-  const loan = target.value
-  if (props.kind === 'rate') {
-    const data: Omit<LoanRate, 'id'> = {
-      start_month: form.month,
-      rate: Number(toHalfWidthNumber(form.rateText)),
-    }
-    const found = loan.rates.find((r) => r.id === props.itemId)
-    if (found) Object.assign(found, data)
-    else loan.rates.push({ id: nextId(mockDb.loans.flatMap((l) => l.rates)), ...data })
-  } else if (props.kind === 'override') {
-    const data: Omit<LoanOverride, 'id'> = {
-      start_month: form.month,
-      monthly_amount: parseInteger(form.amountText) ?? 0,
-      bonus_amount: parseInteger(form.bonusText),
-    }
-    const found = loan.overrides.find((o) => o.id === props.itemId)
-    if (found) Object.assign(found, data)
-    else loan.overrides.push({ id: nextId(mockDb.loans.flatMap((l) => l.overrides)), ...data })
-  } else {
-    const data: Omit<LoanPrepayment, 'id'> = {
-      paid_month: form.month,
-      amount: parseInteger(form.amountText) ?? 0,
-      prepay_type: form.prepay_type,
-      target: form.target,
-      memo: form.memo.trim(),
-    }
-    const found = loan.prepayments.find((p) => p.id === props.itemId)
-    if (found) Object.assign(found, data)
-    else loan.prepayments.push({ id: nextId(mockDb.loans.flatMap((l) => l.prepayments)), ...data })
-  }
-  showToast('保存しました。返済予定表を計算し直しました')
-  emit('close')
+  const input = toInput()
+  const kind = apiKind[props.kind]
+  void send(
+    () =>
+      props.itemId === null
+        ? createLoanItem(props.loan.id, kind, input)
+        : updateLoanItem(kind, props.itemId, input),
+    '保存しました。返済予定表を計算し直しました',
+  )
 }
 
 async function remove(): Promise<void> {
+  const id = props.itemId
+  if (id === null) return
   const ok = await confirmDialog(`この${titles[props.kind]}を消しますか？`, {
     okLabel: '消す',
     danger: true,
   })
-  if (!ok) return
-  const loan = target.value
-  const list =
-    props.kind === 'rate'
-      ? loan.rates
-      : props.kind === 'override'
-        ? loan.overrides
-        : loan.prepayments
-  const index = list.findIndex((x) => x.id === props.itemId)
-  if (index >= 0) list.splice(index, 1)
-  showToast('消しました。返済予定表を計算し直しました')
-  emit('close')
+  if (ok) {
+    await send(
+      () => deleteLoanItem(apiKind[props.kind], id),
+      '消しました。返済予定表を計算し直しました',
+    )
+  }
 }
 </script>
 
@@ -228,12 +243,22 @@ async function remove(): Promise<void> {
         計算の起点の月の金利なので、消すことはできません（直すことはできます）。
       </p>
 
+      <p v-if="errors.form" class="field-error" role="alert">{{ errors.form }}</p>
+      <p v-if="errors.prepay_type || errors.target" class="field-error" role="alert">
+        {{ errors.prepay_type || errors.target }}
+      </p>
       <div class="form-buttons">
-        <button v-if="itemId !== null && !isFirstRate" type="button" class="danger" @click="remove">
+        <button
+          v-if="itemId !== null && !isFirstRate"
+          type="button"
+          class="danger"
+          :disabled="sending"
+          @click="remove"
+        >
           削除
         </button>
         <span v-else />
-        <button type="submit" class="primary">保存</button>
+        <button type="submit" class="primary" :disabled="sending">保存</button>
       </div>
     </form>
   </BaseDialog>

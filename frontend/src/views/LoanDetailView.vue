@@ -1,21 +1,24 @@
 <script setup lang="ts">
-// SC-12 ローンの詳細・登録・編集（別の画面）（F-24〜F-28、F-34）
+// SC-12 ローンの詳細・登録・編集（別の画面）（F-24〜F-28、F-34、D-4 3-8・4-7）
 // タブ：概要・金利・返済予定表・繰上返済。[編集] で借入条件の入力欄に切り替わる
-import { computed, reactive, ref } from 'vue'
+// 返済予定表・概要はサーバーが計算した結果を表示する（画面では計算しない：D-6 4-1）
+// 入力の確かめはサーバーが行い、間違いは項目の横に出す（D-4 1-5）
+import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import HelpButton from '@/components/HelpButton.vue'
 import { vHalfWidthNumber } from '@/components/halfWidthNumber'
 import { confirmDialog } from '@/components/useConfirm'
 import { showToast } from '@/components/useToast'
-import { mockDb, nextId } from '@/mock/data'
+import { asApiError } from '@/api/client'
 import {
-  accountLabel,
-  activeAccounts,
-  loanScheduleOf,
-  loanSummaryOf,
-  memberName,
-  syncLoanRecurring,
-} from '@/mock/api'
+  createLoan,
+  deleteLoan,
+  fetchLoan,
+  updateLoan,
+  type LoanDetail,
+  type LoanInput,
+} from '@/api/loans'
+import { fetchAccounts, fetchMembers } from '@/api/settings'
 import {
   loanTypeLabels,
   prepayTargetLabels,
@@ -26,7 +29,7 @@ import {
   type RateType,
   type RepaymentMethod,
 } from '@/types/codes'
-import type { Loan } from '@/types/models'
+import type { Account, Member } from '@/types/models'
 import { addMonths, monthOf, today } from '@/utils/date'
 import { formatMonth, formatYen } from '@/utils/format'
 import { preventImeEnter } from '@/utils/ime'
@@ -36,10 +39,39 @@ import LoanItemDialog from './LoanItemDialog.vue'
 const route = useRoute()
 const router = useRouter()
 
-const isNew = route.path === '/loans/new'
-const loan = computed(() => mockDb.loans.find((l) => l.id === Number(route.params.id)))
-const editing = ref(isNew)
+// 新しく登録して保存すると住所が /loans/:id に変わるが、画面の部品は使い回されるので、住所を見てその都度決める
+const isNew = computed(() => route.path === '/loans/new')
+const editing = ref(isNew.value)
 const thisMonth = monthOf(today())
+
+// ---- 読み込み ----
+const loan = ref<LoanDetail | null>(null)
+const loading = ref(!isNew.value)
+const loadError = ref('')
+const notFound = ref(false)
+
+// 入力欄の選択肢（名義人・返済口座）
+const members = ref<Member[]>([])
+const accounts = ref<Account[]>([])
+
+onMounted(async () => {
+  if (!isNew.value) {
+    try {
+      loan.value = await fetchLoan(Number(route.params.id))
+    } catch (e) {
+      const error = asApiError(e)
+      if (error.status === 404) notFound.value = true
+      else loadError.value = error.message
+    } finally {
+      loading.value = false
+    }
+  }
+  try {
+    ;[members.value, accounts.value] = await Promise.all([fetchMembers(), fetchAccounts()])
+  } catch (e) {
+    errors.value = { form: asApiError(e).message }
+  }
+})
 
 // ---- 表示 ----
 
@@ -52,13 +84,13 @@ const tabs: { key: Tab; label: string }[] = [
 ]
 const tab = ref<Tab>('summary')
 
-const summary = computed(() => (loan.value ? loanSummaryOf(loan.value) : null))
-const schedule = computed(() => (loan.value ? loanScheduleOf(loan.value) : []))
-const sortedRates = computed(() =>
-  [...(loan.value?.rates ?? [])].sort((a, b) => a.start_month.localeCompare(b.start_month)),
-)
+const summary = computed(() => loan.value?.summary ?? null)
+const schedule = computed(() => loan.value?.schedule ?? [])
+// 金利はサーバーが適用開始月の順に返す
+const sortedRates = computed(() => loan.value?.rates ?? [])
 
 // 返済予定表は、最初は今月から12か月分。「すべて表示」で完済までの全部（D-3 SC-12）
+// サーバーには頼み直さず、受け取った全部の中で表示を広げるだけ（D-4 3-8）
 const showAll = ref(false)
 const visibleRows = computed(() => {
   if (showAll.value) return schedule.value
@@ -76,6 +108,12 @@ const monthText = (month: string | null) => (month ? formatMonth(month) : '－')
 const itemDialog = ref<{ kind: 'rate' | 'override' | 'prepayment'; itemId: number | null } | null>(
   null,
 )
+
+/** 金利・上書き・繰上返済を保存したら、サーバーが計算し直した詳細でそのまま画面を新しくする */
+function onItemSaved(updated: LoanDetail): void {
+  loan.value = updated
+  itemDialog.value = null
+}
 
 // ---- 借入条件の登録・編集（F-24） ----
 
@@ -127,7 +165,6 @@ function loadForm(): void {
   })
   errors.value = {}
 }
-loadForm()
 
 // 5年ルールは、変動金利・元利均等のときだけ選べる
 const canUseFiveYearRule = computed(
@@ -135,95 +172,103 @@ const canUseFiveYearRule = computed(
 )
 const hasBonus = computed(() => form.bonus_month_1 > 0)
 
+// 返済口座の選択肢は使用中のもの。このローンにすでに付いている消した口座も、そのまま選べるように出す
+const accountOptions = computed(() => {
+  const options = accounts.value.map((a) => ({ id: a.id, label: `${a.bank_name} ${a.label}` }))
+  const l = loan.value
+  if (l && !options.some((a) => a.id === l.account_id)) {
+    options.push({ id: l.account_id, label: l.account_label })
+  }
+  return options
+})
+
 function startEdit(): void {
   loadForm()
   editing.value = true
 }
 
 function cancelEdit(): void {
-  if (isNew) void router.push('/loans')
+  if (isNew.value) void router.push('/loans')
   else editing.value = false
 }
 
-function validate(): boolean {
-  const e: Record<string, string> = {}
-  const positive = (text: string) => (parseInteger(text) ?? 0) > 0
-  if (!form.label.trim()) e.label = '呼び名を入力してください'
-  if (!form.lender.trim()) e.lender = '金融機関を入力してください'
-  if (form.member_id === 0) e.member = '名義人を選んでください'
-  if (form.account_id === 0) e.account = '返済口座を選んでください'
-  const day = parseInteger(form.payDayText) ?? 0
-  if (day < 1 || day > 31) e.payDay = '返済日は 1〜31 で入力してください'
-  if (!positive(form.principalText)) e.principal = '借入額を数字で入力してください'
-  if (!form.base_month) e.base = '計算の起点の月を入力してください'
-  if (!positive(form.baseBalanceText)) e.baseBalance = '起点の残高を数字で入力してください'
-  if (!form.final_month || form.final_month <= form.base_month)
-    e.final = '最終返済月は、計算の起点の月より後にしてください'
-  if (canUseFiveYearRule.value && form.five_year_rule && !form.next_review_month)
-    e.review = '5年ルールありのときは、次に返済額を見直す月を入力してください'
-  if (
-    hasBonus.value &&
-    toHalfWidthNumber(form.baseBonusText) !== '' &&
-    !positive(form.baseBonusText)
-  )
-    e.bonus = 'ボーナス分の残高は数字で入力してください'
-  if (isNew) {
-    const rate = Number(toHalfWidthNumber(form.firstRateText))
-    if (!form.firstRateText.trim() || Number.isNaN(rate) || rate < 0 || rate > 20)
-      e.rate = '金利を 0〜20 の数字で入力してください（例：0.475）'
-  }
-  errors.value = e
-  return Object.keys(e).length === 0
-}
+/** 空なら null、数として読めればその数、読めなければ入力した文字のまま（サーバーに間違いを返してもらう） */
+const toNumber = (text: string): number | string | null =>
+  parseInteger(text) ?? (text.trim() || null)
 
-function save(): void {
-  if (!validate()) return
+function toInput(): LoanInput {
   const fiveYear = canUseFiveYearRule.value && form.five_year_rule
-  const data: Omit<Loan, 'id' | 'rates' | 'overrides' | 'prepayments'> = {
+  const input: LoanInput = {
     member_id: form.member_id,
     account_id: form.account_id,
     label: form.label.trim(),
     loan_type: form.loan_type,
     lender: form.lender.trim(),
-    original_principal: parseInteger(form.principalText) ?? 0,
+    original_principal: toNumber(form.principalText),
     final_month: form.final_month,
     base_month: form.base_month,
-    base_balance: parseInteger(form.baseBalanceText) ?? 0,
-    base_bonus_balance: hasBonus.value ? (parseInteger(form.baseBonusText) ?? 0) : 0,
+    base_balance: toNumber(form.baseBalanceText),
+    base_bonus_balance: hasBonus.value ? (toNumber(form.baseBonusText) ?? 0) : 0,
     repayment_method: form.repayment_method,
     rate_type: form.rate_type,
     five_year_rule: fiveYear,
-    next_review_month: fiveYear ? form.next_review_month : null,
-    pay_day: parseInteger(form.payDayText) ?? 1,
+    next_review_month: fiveYear ? form.next_review_month || null : null,
+    pay_day: toNumber(form.payDayText),
     bonus_month_1: form.bonus_month_1 || null,
     bonus_month_2: hasBonus.value ? form.bonus_month_2 || null : null,
     is_active: form.is_active,
   }
-  let target = loan.value
-  if (target) {
-    Object.assign(target, data)
-  } else {
-    target = {
-      id: nextId(mockDb.loans),
-      ...data,
-      // 起点の月の金利は、金利の変更履歴の最初の1行として登録する（T-17）
-      rates: [
-        {
-          id: nextId(mockDb.loans.flatMap((l) => l.rates)),
-          start_month: form.base_month,
-          rate: Number(toHalfWidthNumber(form.firstRateText)),
-        },
-      ],
-      overrides: [],
-      prepayments: [],
-    }
-    mockDb.loans.push(target)
+  // 起点の月の金利は、新しく登録するときだけ送る（金利の変更履歴の最初の1行になる：T-17）
+  if (isNew.value) input.rate = toHalfWidthNumber(form.firstRateText) || null
+  return input
+}
+
+// サーバーの項目名を、画面の欄に合わせる
+const fieldOfScreen: Record<string, string> = {
+  member_id: 'member',
+  account_id: 'account',
+  pay_day: 'payDay',
+  original_principal: 'principal',
+  base_month: 'base',
+  base_balance: 'baseBalance',
+  final_month: 'final',
+  next_review_month: 'review',
+  five_year_rule: 'review',
+  base_bonus_balance: 'bonus',
+  bonus_month_1: 'bonus',
+  bonus_month_2: 'bonus',
+  initial_rate: 'rate',
+}
+
+// 保存・削除の途中は、ボタンを押せないようにする（二重に保存しないため）
+const sending = ref(false)
+
+function toErrors(e: unknown): Record<string, string> {
+  const result: Record<string, string> = {}
+  for (const item of asApiError(e).errors) {
+    const key = item.field ? (fieldOfScreen[item.field] ?? item.field) : 'form'
+    result[key] ??= item.message
   }
-  // 口座から払うローンは、固定費にも自動で登録する（F-07）
-  syncLoanRecurring(target)
-  showToast('保存しました')
-  editing.value = false
-  if (isNew) void router.replace(`/loans/${target.id}`)
+  return result
+}
+
+async function save(): Promise<void> {
+  sending.value = true
+  try {
+    const input = toInput()
+    const current = loan.value
+    const wasNew = isNew.value
+    const saved = current && !wasNew ? await updateLoan(current.id, input) : await createLoan(input)
+    loan.value = saved
+    editing.value = false
+    errors.value = {}
+    showToast('保存しました')
+    if (wasNew) void router.replace(`/loans/${saved.id}`)
+  } catch (e) {
+    errors.value = toErrors(e)
+  } finally {
+    sending.value = false
+  }
 }
 
 async function remove(): Promise<void> {
@@ -234,18 +279,25 @@ async function remove(): Promise<void> {
     { okLabel: '消す', danger: true },
   )
   if (!ok) return
-  const index = mockDb.recurrings.findIndex((r) => r.loan_id === l.id)
-  if (index >= 0) mockDb.recurrings.splice(index, 1)
-  mockDb.loans.splice(mockDb.loans.indexOf(l), 1)
-  showToast('消しました')
-  void router.push('/loans')
+  sending.value = true
+  try {
+    await deleteLoan(l.id)
+    showToast('消しました')
+    void router.push('/loans')
+  } catch (e) {
+    errors.value = toErrors(e)
+  } finally {
+    sending.value = false
+  }
 }
 </script>
 
 <template>
   <RouterLink to="/loans" class="back-link">← ローン一覧へ戻る</RouterLink>
 
-  <div v-if="!isNew && !loan" class="card">このローンは見つかりません。</div>
+  <p v-if="loading" class="sub-text">読み込み中…</p>
+  <div v-else-if="notFound" class="card">このローンは見つかりません。</div>
+  <p v-else-if="loadError" class="field-error" role="alert">{{ loadError }}</p>
 
   <!-- 詳細の表示 -->
   <template v-else-if="!editing && loan && summary">
@@ -317,9 +369,9 @@ async function remove(): Promise<void> {
         <dt>金融機関</dt>
         <dd>{{ loan.lender }}（{{ loanTypeLabels[loan.loan_type] }}ローン）</dd>
         <dt>名義人</dt>
-        <dd>{{ memberName(loan.member_id) }}</dd>
+        <dd>{{ loan.member_name }}</dd>
         <dt>返済口座</dt>
-        <dd>{{ accountLabel(loan.account_id) }}（毎月{{ loan.pay_day }}日）</dd>
+        <dd>{{ loan.account_label }}（毎月{{ loan.pay_day }}日）</dd>
         <dt>計算の起点<HelpButton term="base_month" /></dt>
         <dd>{{ formatMonth(loan.base_month) }}の返済後の残高 {{ formatYen(loan.base_balance) }}</dd>
         <dt>ボーナス返済<HelpButton term="bonus_repayment" /></dt>
@@ -452,6 +504,7 @@ async function remove(): Promise<void> {
       :kind="itemDialog.kind"
       :item-id="itemDialog.itemId"
       @close="itemDialog = null"
+      @saved="onItemSaved"
     />
   </template>
 
@@ -483,7 +536,7 @@ async function remove(): Promise<void> {
       <label for="ln-member">名義人</label>
       <select id="ln-member" v-model.number="form.member_id">
         <option :value="0" disabled>選ぶ</option>
-        <option v-for="m in mockDb.members" :key="m.id" :value="m.id">{{ m.name }}</option>
+        <option v-for="m in members" :key="m.id" :value="m.id">{{ m.name }}</option>
       </select>
       <span v-if="errors.member" class="field-error">{{ errors.member }}</span>
     </div>
@@ -492,8 +545,8 @@ async function remove(): Promise<void> {
       <label for="ln-account">返済口座（固定費にも自動で登録されます）</label>
       <select id="ln-account" v-model.number="form.account_id">
         <option :value="0" disabled>選ぶ</option>
-        <option v-for="a in activeAccounts()" :key="a.id" :value="a.id">
-          {{ a.bank_name }} {{ a.label }}
+        <option v-for="a in accountOptions" :key="a.id" :value="a.id">
+          {{ a.label }}
         </option>
       </select>
       <span v-if="errors.account" class="field-error">{{ errors.account }}</span>
@@ -646,12 +699,15 @@ async function remove(): Promise<void> {
       <input v-model="form.is_active" type="checkbox" /> 返済中（完済したらチェックを外す）
     </label>
 
+    <p v-if="errors.form" class="field-error" role="alert">{{ errors.form }}</p>
     <div class="form-buttons">
-      <button v-if="!isNew" type="button" class="danger" @click="remove">削除</button>
+      <button v-if="!isNew" type="button" class="danger" :disabled="sending" @click="remove">
+        削除
+      </button>
       <span v-else />
       <span class="right-buttons">
-        <button type="button" @click="cancelEdit">やめる</button>
-        <button type="submit" class="primary">保存</button>
+        <button type="button" :disabled="sending" @click="cancelEdit">やめる</button>
+        <button type="submit" class="primary" :disabled="sending">保存</button>
       </span>
     </div>
   </form>
