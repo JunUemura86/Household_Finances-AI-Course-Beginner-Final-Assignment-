@@ -1,46 +1,90 @@
 <script setup lang="ts">
-// SC-10 保険の詳細・登録・編集（別の画面）（F-19〜F-21）
+// SC-10 保険の詳細・登録・編集（別の画面）（F-19〜F-21、D-4 3-7）
 // [編集] を押すと、同じ画面が入力欄に切り替わる。新しく登録するときは、最初から入力欄の形で開く
-import { computed, reactive, ref } from 'vue'
+// 入力の確かめはサーバーが行い、間違いは項目の横に出す（D-4 1-5）
+// 保存すると、サーバーが固定費も合わせる（口座から払う加入中の保険：D-4 3-10）
+import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import HelpButton from '@/components/HelpButton.vue'
 import { vHalfWidthNumber } from '@/components/halfWidthNumber'
 import { confirmDialog } from '@/components/useConfirm'
 import { showToast } from '@/components/useToast'
-import { mockDb, nextId } from '@/mock/data'
+import { ApiError, asApiError } from '@/api/client'
 import {
-  activeAccounts,
-  activeCards,
-  activeInsuranceTypes,
-  insurancePaymentLabel,
-  insuranceTypeName,
-  memberName,
-  monthlyPremium,
+  createInsurance,
+  deleteInsurance,
+  deleteInsurancePdf,
+  fetchInsurance,
+  insurancePdfUrl,
   premiumText,
-  syncInsuranceRecurring,
-} from '@/mock/api'
-import type { Insurance, InsuranceCoverage } from '@/types/models'
-import { daysUntil } from '@/utils/date'
+  updateInsurance,
+  uploadInsurancePdf,
+  type InsuranceDetail,
+  type InsuranceInput,
+} from '@/api/insurances'
+import { fetchAccounts, fetchCards, fetchInsuranceTypes, fetchMembers } from '@/api/settings'
+import type { Account, Card, InsuranceCoverage, InsuranceType, Member } from '@/types/models'
 import { formatDate, formatYen } from '@/utils/format'
 import { preventImeEnter } from '@/utils/ime'
-import { parseInteger, toHalfWidthNumber } from '@/utils/number'
+import { parseInteger } from '@/utils/number'
 
 const route = useRoute()
 const router = useRouter()
 
-const isNew = route.path === '/insurances/new'
-const insurance = computed(() => mockDb.insurances.find((x) => x.id === Number(route.params.id)))
-const editing = ref(isNew)
+// 新しく登録して保存すると住所が /insurances/:id に変わるが、画面の部品は使い回されるので、住所を見てその都度決める
+const isNew = computed(() => route.path === '/insurances/new')
+const editing = ref(isNew.value)
+
+// ---- 読み込み ----
+const insurance = ref<InsuranceDetail | null>(null)
+const loading = ref(!isNew.value)
+const loadError = ref('')
+const notFound = ref(false)
+
+async function load(): Promise<void> {
+  try {
+    insurance.value = await fetchInsurance(Number(route.params.id))
+  } catch (e) {
+    const error = asApiError(e)
+    if (error.status === 404) notFound.value = true
+    else loadError.value = error.message
+  } finally {
+    loading.value = false
+  }
+}
+
+// 入力欄の選択肢（段階4の設定の API）
+const insuranceTypes = ref<InsuranceType[]>([])
+const members = ref<Member[]>([])
+const accounts = ref<Account[]>([])
+const cards = ref<Card[]>([])
+
+onMounted(async () => {
+  if (!isNew.value) await load()
+  try {
+    ;[insuranceTypes.value, members.value, accounts.value, cards.value] = await Promise.all([
+      fetchInsuranceTypes(),
+      fetchMembers(),
+      fetchAccounts(),
+      fetchCards(),
+    ])
+  } catch (e) {
+    errors.value = { form: asApiError(e).message }
+  }
+  if (isNew.value) loadForm()
+})
 
 // ---- 表示 ----
 
-function dateWithDays(date: string | null): string {
+/** 日付と「あと何日」（あと何日はサーバーが計算した値） */
+function dateWithDays(date: string | null, daysLeft: number | null): string {
   if (!date) return 'なし'
-  const days = daysUntil(date)
-  return days >= 0 ? `${formatDate(date)}（あと${days}日）` : formatDate(date)
+  return daysLeft !== null && daysLeft >= 0
+    ? `${formatDate(date)}（あと${daysLeft}日）`
+    : formatDate(date)
 }
-const isSoon = (date: string | null) =>
-  date !== null && daysUntil(date) >= 0 && daysUntil(date) <= 30
+// 30日以内なら目立たせる（NF-19）
+const isSoon = (daysLeft: number | null) => daysLeft !== null && daysLeft >= 0 && daysLeft <= 30
 
 function coverageAmount(c: InsuranceCoverage): string {
   const parts = [c.amount !== null ? formatYen(c.amount) : '', c.unit, c.note].filter(Boolean)
@@ -49,46 +93,47 @@ function coverageAmount(c: InsuranceCoverage): string {
 
 // ---- PDF（F-20） ----
 
-const MAX_PDF_SIZE = 10 * 1024 * 1024 // 1ファイル10MB まで（NF-22）
+const MAX_PDF_SIZE = 10 * 1024 * 1024 // 1ファイル10MB まで（NF-22）。大きなファイルは送る前に止める
 const pdfError = ref('')
+const uploading = ref(false)
 
-function addPdf(event: Event): void {
+/** ファイルを選んだら、すぐに保存する（API-48）。PDF かどうかはサーバーが中身で確かめる */
+async function addPdf(event: Event): Promise<void> {
   const input = event.target as HTMLInputElement
   const file = input.files?.[0]
   input.value = ''
-  if (!file || !insurance.value) return
-  if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) {
-    pdfError.value = 'PDF のファイルを選んでください'
-    return
-  }
+  const ins = insurance.value
+  if (!file || !ins) return
   if (file.size > MAX_PDF_SIZE) {
-    pdfError.value = '10MB を超える PDF は保存できません'
+    pdfError.value = 'ファイルは10MBまでにしてください'
     return
   }
-  pdfError.value = ''
-  insurance.value.pdfs.push({
-    id: nextId(mockDb.insurances.flatMap((x) => x.pdfs)),
-    file_name: file.name,
-    file_size: file.size,
-  })
-  showToast('PDF を保存しました（モックなので開き直すと消えます）')
-}
-
-function openPdf(): void {
-  // 本番では、新しいタブで PDF を開く（API-49）
-  showToast('モックなので PDF は開けません。本番では新しいタブで開きます')
+  uploading.value = true
+  try {
+    const pdf = await uploadInsurancePdf(ins.id, file)
+    ins.pdfs.push(pdf)
+    pdfError.value = ''
+    showToast('PDF を保存しました')
+  } catch (e) {
+    pdfError.value = asApiError(e).message
+  } finally {
+    uploading.value = false
+  }
 }
 
 async function removePdf(pdfId: number, fileName: string): Promise<void> {
-  if (!insurance.value) return
+  const ins = insurance.value
+  if (!ins) return
   const ok = await confirmDialog(`「${fileName}」を消しますか？`, { okLabel: '消す', danger: true })
   if (!ok) return
-  const list = insurance.value.pdfs
-  list.splice(
-    list.findIndex((p) => p.id === pdfId),
-    1,
-  )
-  showToast('消しました')
+  try {
+    await deleteInsurancePdf(pdfId)
+    ins.pdfs = ins.pdfs.filter((p) => p.id !== pdfId)
+    pdfError.value = ''
+    showToast('消しました')
+  } catch (e) {
+    pdfError.value = asApiError(e).message
+  }
 }
 
 const sizeText = (bytes: number) =>
@@ -159,10 +204,37 @@ function loadForm(): void {
   })
   errors.value = {}
 }
-loadForm()
 
 const isLumpSum = computed(() => form.premium_cycle_months === 0)
 const isAccount = computed(() => form.payment.startsWith('account:'))
+
+// 選択肢は使用中のもの。この保険にすでに付いている消した種類・口座・カードも、そのまま選べるように出す
+const typeOptions = computed(() => {
+  const options = insuranceTypes.value.map((t) => ({ id: t.id, name: t.name }))
+  const ins = insurance.value
+  if (ins && !options.some((t) => t.id === ins.insurance_type_id)) {
+    options.push({ id: ins.insurance_type_id, name: ins.insurance_type_name })
+  }
+  return options
+})
+
+const accountOptions = computed(() => {
+  const options = accounts.value.map((a) => ({ id: a.id, label: `${a.bank_name} ${a.label}` }))
+  const ins = insurance.value
+  if (ins?.payment_account_id && !options.some((a) => a.id === ins.payment_account_id)) {
+    options.push({ id: ins.payment_account_id, label: ins.payment_label })
+  }
+  return options
+})
+
+const cardOptions = computed(() => {
+  const options = cards.value.map((c) => ({ id: c.id, label: c.label }))
+  const ins = insurance.value
+  if (ins?.payment_card_id && !options.some((c) => c.id === ins.payment_card_id)) {
+    options.push({ id: ins.payment_card_id, label: ins.payment_label })
+  }
+  return options
+})
 
 function startEdit(): void {
   loadForm()
@@ -170,7 +242,7 @@ function startEdit(): void {
 }
 
 function cancelEdit(): void {
-  if (isNew) void router.push('/insurances')
+  if (isNew.value) void router.push('/insurances')
   else editing.value = false
 }
 
@@ -178,35 +250,15 @@ function addCoverage(): void {
   form.coverages.push({ name: '', amountText: '', unit: '', note: '' })
 }
 
-function validate(): boolean {
-  const e: Record<string, string> = {}
-  if (form.insurance_type_id === 0) e.type = '種類を選んでください'
-  if (!form.company.trim()) e.company = '保険会社を入力してください'
-  if (!form.product_name.trim()) e.product = '商品名を入力してください'
-  if (form.contractor_member_id === 0) e.contractor = '契約者を選んでください'
-  if (!form.insured_name.trim()) e.insured = '被保険者を入力してください'
-  if (!form.purpose.trim()) e.purpose = '加入目的を入力してください'
-  if (!form.start_date) e.start = '契約日を入力してください'
-  if ((parseInteger(form.premiumText) ?? -1) < 0) e.premium = '保険料を数字で入力してください'
-  if (!isLumpSum.value) {
-    if (!form.payment) e.payment = '支払いを1つ選んでください'
-    const day = parseInteger(form.payDayText) ?? 0
-    if (isAccount.value && (day < 1 || day > 31))
-      e.payDay = '口座から払うときは、引き落とし日を 1〜31 で入力してください'
-  }
-  form.coverages.forEach((c, i) => {
-    if (!c.name.trim()) e[`coverage-${i}`] = '保障の名前を入力してください'
-    else if (toHalfWidthNumber(c.amountText) !== '' && parseInteger(c.amountText) === null)
-      e[`coverage-${i}`] = '金額は数字で入力してください'
-  })
-  errors.value = e
-  return Object.keys(e).length === 0
-}
+/** 空なら null、数として読めればその数、読めなければ入力した文字のまま（サーバーに間違いを返してもらう） */
+const toNumber = (text: string): number | string | null =>
+  parseInteger(text) ?? (text.trim() || null)
 
-function save(): void {
-  if (!validate()) return
+function toInput(): InsuranceInput {
   const [type, id] = form.payment.split(':')
-  const data: Omit<Insurance, 'id' | 'pdfs'> = {
+  const byAccount = !isLumpSum.value && type === 'account'
+  const byCard = !isLumpSum.value && type === 'card'
+  return {
     insurance_type_id: form.insurance_type_id,
     company: form.company.trim(),
     product_name: form.product_name.trim(),
@@ -218,32 +270,64 @@ function save(): void {
     start_date: form.start_date,
     renewal_date: form.renewal_date || null,
     maturity_date: form.maturity_date || null,
-    premium: parseInteger(form.premiumText) ?? 0,
+    premium: toNumber(form.premiumText),
     premium_cycle_months: form.premium_cycle_months,
-    pay_day: !isLumpSum.value && type === 'account' ? parseInteger(form.payDayText) : null,
-    payment_account_id: !isLumpSum.value && type === 'account' ? Number(id) : null,
-    payment_card_id: !isLumpSum.value && type === 'card' ? Number(id) : null,
+    pay_day: byAccount ? toNumber(form.payDayText) : null,
+    payment_account_id: byAccount ? Number(id) : null,
+    payment_card_id: byCard ? Number(id) : null,
     memo: form.memo.trim(),
     is_active: form.is_active,
     coverages: form.coverages.map((c) => ({
       name: c.name.trim(),
-      amount: parseInteger(c.amountText),
+      amount: toNumber(c.amountText),
       unit: c.unit.trim(),
       note: c.note.trim(),
     })),
   }
-  let target = insurance.value
-  if (target) {
-    Object.assign(target, data)
-  } else {
-    target = { id: nextId(mockDb.insurances), pdfs: [], ...data }
-    mockDb.insurances.push(target)
+}
+
+// サーバーの項目名を、画面の欄に合わせる
+const fieldOfScreen: Record<string, string> = {
+  insurance_type_id: 'type',
+  product_name: 'product',
+  contractor_member_id: 'contractor',
+  insured_name: 'insured',
+  start_date: 'start',
+  payment_account_id: 'payment',
+  payment_card_id: 'payment',
+  pay_day: 'payDay',
+}
+
+function toErrors(error: ApiError): Record<string, string> {
+  const result: Record<string, string> = {}
+  for (const item of error.errors) {
+    const key = item.field ? (fieldOfScreen[item.field] ?? item.field) : 'form'
+    result[key] ??= item.message
   }
-  // 口座から払う保険は、固定費にも自動で登録する（F-07）
-  syncInsuranceRecurring(target)
-  showToast('保存しました')
-  editing.value = false
-  if (isNew) void router.replace(`/insurances/${target.id}`)
+  return result
+}
+
+// 保存・削除の途中は、ボタンを押せないようにする（二重に保存しないため）
+const sending = ref(false)
+
+async function save(): Promise<void> {
+  sending.value = true
+  try {
+    const input = toInput()
+    const ins = insurance.value
+    const saved =
+      ins && !isNew.value ? await updateInsurance(ins.id, input) : await createInsurance(input)
+    const wasNew = isNew.value
+    insurance.value = saved
+    editing.value = false
+    errors.value = {}
+    showToast('保存しました')
+    if (wasNew) void router.replace(`/insurances/${saved.id}`)
+  } catch (e) {
+    errors.value = toErrors(asApiError(e))
+  } finally {
+    sending.value = false
+  }
 }
 
 async function remove(): Promise<void> {
@@ -254,19 +338,26 @@ async function remove(): Promise<void> {
     { okLabel: '消す', danger: true },
   )
   if (!ok) return
-  const recurringIndex = mockDb.recurrings.findIndex((r) => r.insurance_id === ins.id)
-  if (recurringIndex >= 0) mockDb.recurrings.splice(recurringIndex, 1)
-  mockDb.insurances.splice(mockDb.insurances.indexOf(ins), 1)
-  showToast('消しました')
-  void router.push('/insurances')
+  sending.value = true
+  try {
+    await deleteInsurance(ins.id)
+    showToast('消しました')
+    void router.push('/insurances')
+  } catch (e) {
+    errors.value = toErrors(asApiError(e))
+  } finally {
+    sending.value = false
+  }
 }
 </script>
 
 <template>
   <RouterLink to="/insurances" class="back-link">← 保険一覧へ戻る</RouterLink>
 
+  <p v-if="loading" class="sub-text">読み込み中…</p>
   <!-- 見つからないとき -->
-  <div v-if="!isNew && !insurance" class="card">この保険は見つかりません。</div>
+  <div v-else-if="notFound" class="card">この保険は見つかりません。</div>
+  <p v-else-if="loadError" class="field-error" role="alert">{{ loadError }}</p>
 
   <!-- 詳細の表示 -->
   <template v-else-if="!editing && insurance">
@@ -281,11 +372,11 @@ async function remove(): Promise<void> {
     <section class="card section">
       <dl class="detail">
         <dt>種類</dt>
-        <dd>{{ insuranceTypeName(insurance.insurance_type_id) }}</dd>
+        <dd>{{ insurance.insurance_type_name }}</dd>
         <dt>保険会社</dt>
         <dd>{{ insurance.company }}</dd>
         <dt>契約者<HelpButton term="contractor" /></dt>
-        <dd>{{ memberName(insurance.contractor_member_id) }}</dd>
+        <dd>{{ insurance.contractor_name }}</dd>
         <dt>被保険者<HelpButton term="insured" /></dt>
         <dd>{{ insurance.insured_name }}</dd>
         <dt>受取人<HelpButton term="beneficiary" /></dt>
@@ -319,20 +410,25 @@ async function remove(): Promise<void> {
         <dd>
           {{ premiumText(insurance) }}
           <span v-if="insurance.premium_cycle_months > 1" class="sub-text"
-            >（月あたり {{ formatYen(monthlyPremium(insurance)) }}）</span
+            >（月あたり {{ formatYen(insurance.monthly_premium) }}）</span
           >
         </dd>
         <dt>支払い</dt>
-        <dd>{{ insurancePaymentLabel(insurance) }}</dd>
+        <dd>
+          {{ insurance.premium_cycle_months === 0 ? '（一括払い済み）' : insurance.payment_label }}
+          <span v-if="insurance.payment_account_id && insurance.pay_day"
+            >（毎回{{ insurance.pay_day }}日）</span
+          >
+        </dd>
         <dt>契約日</dt>
         <dd>{{ formatDate(insurance.start_date) }}</dd>
         <dt>次の更新日<HelpButton term="renewal_date" /></dt>
-        <dd :class="{ soon: isSoon(insurance.renewal_date) }">
-          {{ dateWithDays(insurance.renewal_date) }}
+        <dd :class="{ soon: isSoon(insurance.renewal_days_left) }">
+          {{ dateWithDays(insurance.renewal_date, insurance.renewal_days_left) }}
         </dd>
         <dt>満期日<HelpButton term="maturity_date" /></dt>
-        <dd :class="{ soon: isSoon(insurance.maturity_date) }">
-          {{ dateWithDays(insurance.maturity_date) }}
+        <dd :class="{ soon: isSoon(insurance.maturity_days_left) }">
+          {{ dateWithDays(insurance.maturity_date, insurance.maturity_days_left) }}
         </dd>
         <template v-if="insurance.memo">
           <dt>メモ</dt>
@@ -349,7 +445,9 @@ async function remove(): Promise<void> {
             >{{ p.file_name }} <span class="sub-text">{{ sizeText(p.file_size) }}</span></span
           >
           <span class="pdf-buttons">
-            <button type="button" @click="openPdf">開く ↗</button>
+            <a class="button" :href="insurancePdfUrl(p.id)" target="_blank" rel="noopener"
+              >開く ↗</a
+            >
             <button
               type="button"
               class="icon-button"
@@ -362,9 +460,15 @@ async function remove(): Promise<void> {
         </li>
       </ul>
       <p v-else class="sub-text">まだ PDF はありません。</p>
-      <label class="button add-pdf">
-        ＋ PDF を追加
-        <input type="file" accept="application/pdf,.pdf" class="visually-hidden" @change="addPdf" />
+      <label class="button add-pdf" :class="{ disabled: uploading }">
+        {{ uploading ? '保存しています…' : '＋ PDF を追加' }}
+        <input
+          type="file"
+          accept="application/pdf,.pdf"
+          class="visually-hidden"
+          :disabled="uploading"
+          @change="addPdf"
+        />
       </label>
       <p class="sub-text">1ファイル 10MB まで</p>
       <p v-if="pdfError" class="field-error">{{ pdfError }}</p>
@@ -379,7 +483,7 @@ async function remove(): Promise<void> {
       <label for="ins-type">種類</label>
       <select id="ins-type" v-model.number="form.insurance_type_id">
         <option :value="0" disabled>選ぶ</option>
-        <option v-for="t in activeInsuranceTypes()" :key="t.id" :value="t.id">{{ t.name }}</option>
+        <option v-for="t in typeOptions" :key="t.id" :value="t.id">{{ t.name }}</option>
       </select>
       <span v-if="errors.type" class="field-error">{{ errors.type }}</span>
     </div>
@@ -402,7 +506,7 @@ async function remove(): Promise<void> {
       /></span>
       <select id="ins-contractor" v-model.number="form.contractor_member_id">
         <option :value="0" disabled>選ぶ</option>
-        <option v-for="m in mockDb.members" :key="m.id" :value="m.id">{{ m.name }}</option>
+        <option v-for="m in members" :key="m.id" :value="m.id">{{ m.name }}</option>
       </select>
       <span v-if="errors.contractor" class="field-error">{{ errors.contractor }}</span>
     </div>
@@ -467,11 +571,9 @@ async function remove(): Promise<void> {
             ✕
           </button>
         </div>
-        <span v-if="errors[`coverage-${i}`]" class="field-error">{{
-          errors[`coverage-${i}`]
-        }}</span>
       </div>
       <button type="button" class="add-row" @click="addCoverage">＋ 保障を追加</button>
+      <span v-if="errors.coverages" class="field-error">{{ errors.coverages }}</span>
     </div>
 
     <div class="field">
@@ -534,12 +636,12 @@ async function remove(): Promise<void> {
         <select id="ins-payment" v-model="form.payment">
           <option value="" disabled>口座・カードから選ぶ</option>
           <optgroup label="口座（固定費にも自動で登録されます）">
-            <option v-for="a in activeAccounts()" :key="a.id" :value="`account:${a.id}`">
-              {{ a.bank_name }} {{ a.label }}
+            <option v-for="a in accountOptions" :key="a.id" :value="`account:${a.id}`">
+              {{ a.label }}
             </option>
           </optgroup>
           <optgroup label="カード（CSV の取り込みで記録されます）">
-            <option v-for="c in activeCards()" :key="c.id" :value="`card:${c.id}`">
+            <option v-for="c in cardOptions" :key="c.id" :value="`card:${c.id}`">
               {{ c.label }}
             </option>
           </optgroup>
@@ -575,18 +677,26 @@ async function remove(): Promise<void> {
       加入中（解約・満期を迎えたらチェックを外す）
     </label>
 
+    <p v-if="errors.form" class="field-error" role="alert">{{ errors.form }}</p>
     <div class="form-buttons">
-      <button v-if="!isNew" type="button" class="danger" @click="remove">削除</button>
+      <button v-if="!isNew" type="button" class="danger" :disabled="sending" @click="remove">
+        削除
+      </button>
       <span v-else />
       <span class="right-buttons">
-        <button type="button" @click="cancelEdit">やめる</button>
-        <button type="submit" class="primary">保存</button>
+        <button type="button" :disabled="sending" @click="cancelEdit">やめる</button>
+        <button type="submit" class="primary" :disabled="sending">保存</button>
       </span>
     </div>
   </form>
 </template>
 
 <style scoped>
+.add-pdf.disabled {
+  opacity: 0.6;
+  pointer-events: none;
+}
+
 .back-link {
   display: inline-flex;
   align-items: center;
