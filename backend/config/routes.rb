@@ -30,8 +30,13 @@ Rails.application.routes.draw do
     resource :assets, only: %i[show]
     resource :balances, only: %i[show update]
 
-    # 保険（API-43〜47）
-    resources :insurances, only: %i[index show create update destroy]
+    # 保険（API-43〜50）
+    resources :insurances, only: %i[index show create update destroy] do
+      # 保険の書類（API-48）。作るときは、どの保険の中に作るかが要る（D-4 3-6）
+      resources :pdfs, only: %i[create], controller: "insurance_pdfs"
+    end
+    # 開く・消すは、書類の番号だけで分かる（API-49・50）
+    resources :insurance_pdfs, only: %i[show destroy]
 
     # 名義・口座・カード（API-21〜29）。1件を見る API（show）は画面が使わないので作らない
     resources :members, only: %i[index]
