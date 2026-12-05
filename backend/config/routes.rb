@@ -38,6 +38,17 @@ Rails.application.routes.draw do
     # 開く・消すは、書類の番号だけで分かる（API-49・50）
     resources :insurance_pdfs, only: %i[show destroy]
 
+    # ローン（API-51〜65）。金利・上書き・繰上返済は、作るときだけローンの番号を入れる（D-4 3-6）
+    resources :loans, only: %i[index show create update destroy] do
+      get :simulation, on: :member
+      resources :rates, only: %i[create], controller: "loan_rates"
+      resources :overrides, only: %i[create], controller: "loan_overrides"
+      resources :prepayments, only: %i[create], controller: "loan_prepayments"
+    end
+    resources :loan_rates, only: %i[update destroy]
+    resources :loan_overrides, only: %i[update destroy]
+    resources :loan_prepayments, only: %i[update destroy]
+
     # 名義・口座・カード（API-21〜29）。1件を見る API（show）は画面が使わないので作らない
     resources :members, only: %i[index]
     resources :accounts, only: %i[index create update destroy]
