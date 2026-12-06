@@ -16,4 +16,7 @@ export const themeOverrides: GlobalThemeOverrides = {
       "-apple-system, BlinkMacSystemFont, 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Noto Sans JP', 'Yu Gothic UI', sans-serif",
     fontSize: '16px', // 本文は 16px 以上（NF-02）
   },
+  // 大きいサイズ（size="large"）のボタンは、指で押しやすい高さ 44px にする（NF-02）
+  Button: { heightLarge: '44px', fontSizeLarge: '16px' },
+  Radio: { buttonHeightLarge: '44px', fontSizeLarge: '15px' },
 }

@@ -1,6 +1,9 @@
 <script setup lang="ts">
-// 月の切り替え（◀ 2026年11月 ▶）。今月より先には進めない
+// 月の切り替え（‹ 2026年11月 ›）。今月より先には進めない
+// 丸いボタンは Naive UI の NButton を使う（D-3 4）
 import { computed } from 'vue'
+import { NButton } from 'naive-ui'
+import AppIcon from './AppIcon.vue'
 import { addMonths, monthOf, today } from '@/utils/date'
 import { formatMonth } from '@/utils/format'
 import { filters } from './useFilters'
@@ -15,17 +18,20 @@ function move(n: number): void {
 
 <template>
   <div class="month-switcher">
-    <button type="button" class="arrow" aria-label="前の月" @click="move(-1)">◀</button>
+    <NButton circle secondary size="large" aria-label="前の月" @click="move(-1)">
+      <template #icon><AppIcon name="chevronLeft" /></template>
+    </NButton>
     <span class="month" aria-live="polite">{{ formatMonth(filters.month) }}</span>
-    <button
-      type="button"
-      class="arrow"
+    <NButton
+      circle
+      secondary
+      size="large"
       aria-label="次の月"
       :disabled="isThisMonth"
       @click="move(1)"
     >
-      ▶
-    </button>
+      <template #icon><AppIcon name="chevronRight" /></template>
+    </NButton>
   </div>
 </template>
 
@@ -33,24 +39,14 @@ function move(n: number): void {
 .month-switcher {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-}
-
-.arrow {
-  width: 44px;
-  padding: 0;
-  color: var(--color-primary);
-}
-
-.arrow:disabled {
-  color: var(--color-border);
-  cursor: default;
+  gap: 8px;
 }
 
 .month {
-  min-width: 120px;
+  min-width: 128px;
   text-align: center;
   font-size: 18px;
   font-weight: 700;
+  font-variant-numeric: tabular-nums;
 }
 </style>

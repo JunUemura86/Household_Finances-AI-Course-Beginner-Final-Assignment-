@@ -22,8 +22,9 @@ function loadMembers(): Promise<void> {
 
 <script setup lang="ts">
 // 名義の切り替え（夫婦合計／夫／妻）。SC-01・SC-02・SC-05・SC-08 だけに出す（D-3 2）
-// 名義は API-21 から読み込む
+// 名義は API-21 から読み込む。並んだボタン（Naive UI の NRadioGroup）で、1回押すだけで切り替える（D-3 4）
 import { computed, onMounted } from 'vue'
+import { NRadioButton, NRadioGroup } from 'naive-ui'
 import { filters } from './useFilters'
 
 onMounted(() => void loadMembers())
@@ -37,14 +38,15 @@ const value = computed({
 </script>
 
 <template>
-  <select v-model="value" class="member-switch" aria-label="名義">
-    <option value="">夫婦合計</option>
-    <option v-for="m in members" :key="m.id" :value="String(m.id)">{{ m.name }}</option>
-  </select>
+  <NRadioGroup v-model:value="value" size="large" class="member-switch" aria-label="名義">
+    <NRadioButton value="">夫婦合計</NRadioButton>
+    <NRadioButton v-for="m in members" :key="m.id" :value="String(m.id)">{{ m.name }}</NRadioButton>
+  </NRadioGroup>
 </template>
 
 <style scoped>
 .member-switch {
-  min-width: 120px;
+  background: #fff;
+  border-radius: 8px;
 }
 </style>

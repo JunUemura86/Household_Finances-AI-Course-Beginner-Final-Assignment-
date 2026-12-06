@@ -1,9 +1,11 @@
 <script setup lang="ts">
 // 画面の枠：メニュー（PC は左、スマホは ≡ から開く）と中身（D-3 2）
+// メニューは濃い紺色で、各項目にアイコンを付ける（D-3 4）
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { NConfigProvider, dateJaJP, jaJP } from 'naive-ui'
 import { themeOverrides } from '@/styles/theme'
+import AppIcon, { type IconName } from '@/components/AppIcon.vue'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import ToastMessage from '@/components/ToastMessage.vue'
 import { showToast } from '@/components/useToast'
@@ -12,6 +14,7 @@ import { logout } from '@/api/session'
 interface MenuItem {
   label: string
   to: string
+  icon: IconName
   /** 今の住所が、このメニューの中の画面かどうか */
   match: (path: string) => boolean
 }
@@ -20,16 +23,27 @@ const startsWithAny = (path: string, prefixes: string[]) =>
   prefixes.some((prefix) => path === prefix || path.startsWith(`${prefix}/`))
 
 const menuItems: MenuItem[] = [
-  { label: 'ホーム', to: '/', match: (p) => p === '/' },
+  { label: 'ホーム', to: '/', icon: 'home', match: (p) => p === '/' },
   {
     label: '家計簿',
     to: '/transactions',
+    icon: 'book',
     match: (p) => startsWithAny(p, ['/transactions', '/reports', '/budgets', '/recurrings']),
   },
-  { label: '資産', to: '/assets', match: (p) => startsWithAny(p, ['/assets']) },
-  { label: '保険', to: '/insurances', match: (p) => startsWithAny(p, ['/insurances']) },
-  { label: 'ローン', to: '/loans', match: (p) => startsWithAny(p, ['/loans']) },
-  { label: '設定', to: '/settings/accounts', match: (p) => startsWithAny(p, ['/settings']) },
+  { label: '資産', to: '/assets', icon: 'bank', match: (p) => startsWithAny(p, ['/assets']) },
+  {
+    label: '保険',
+    to: '/insurances',
+    icon: 'shield',
+    match: (p) => startsWithAny(p, ['/insurances']),
+  },
+  { label: 'ローン', to: '/loans', icon: 'house', match: (p) => startsWithAny(p, ['/loans']) },
+  {
+    label: '設定',
+    to: '/settings/accounts',
+    icon: 'settings',
+    match: (p) => startsWithAny(p, ['/settings']),
+  },
 ]
 
 const route = useRoute()
@@ -63,43 +77,58 @@ async function onLogout(): Promise<void> {
   <NConfigProvider :theme-overrides="themeOverrides" :locale="jaJP" :date-locale="dateJaJP">
     <div v-if="showLayout" class="layout">
       <header class="mobile-header">
+        <span class="brand-mark small" aria-hidden="true">¥</span>
         <span class="mobile-title">{{ title }}</span>
         <button
           type="button"
-          class="menu-button"
+          class="icon-button"
           aria-label="メニューを開く"
           :aria-expanded="menuOpen"
           @click="menuOpen = true"
         >
-          ≡
+          <AppIcon name="menu" :size="24" />
         </button>
       </header>
 
-      <div v-if="menuOpen" class="menu-backdrop" @click="menuOpen = false" />
+      <Transition name="fade">
+        <div v-if="menuOpen" class="menu-backdrop" @click="menuOpen = false" />
+      </Transition>
 
       <nav class="side-menu" :class="{ open: menuOpen }" aria-label="メニュー">
         <div class="menu-top">
-          <span class="app-name">家計簿</span>
+          <span class="brand-mark" aria-hidden="true">¥</span>
+          <span class="brand">
+            <span class="app-name">家計簿</span>
+            <span class="app-sub">わが家のお金</span>
+          </span>
           <button
             type="button"
-            class="menu-close"
+            class="icon-button menu-close"
             aria-label="メニューを閉じる"
             @click="menuOpen = false"
           >
-            ✕
+            <AppIcon name="close" />
           </button>
         </div>
-        <RouterLink
-          v-for="item in menuItems"
-          :key="item.to"
-          :to="item.to"
-          class="menu-link"
-          :class="{ active: item.match(route.path) }"
-          :aria-current="item.match(route.path) ? 'page' : undefined"
-        >
-          {{ item.label }}
-        </RouterLink>
-        <button type="button" class="logout" @click="onLogout">ログアウト</button>
+
+        <div class="menu-links">
+          <RouterLink
+            v-for="item in menuItems"
+            :key="item.to"
+            :to="item.to"
+            class="menu-link"
+            :class="{ active: item.match(route.path) }"
+            :aria-current="item.match(route.path) ? 'page' : undefined"
+          >
+            <AppIcon :name="item.icon" />
+            <span>{{ item.label }}</span>
+          </RouterLink>
+        </div>
+
+        <button type="button" class="menu-link logout" @click="onLogout">
+          <AppIcon name="logout" />
+          <span>ログアウト</span>
+        </button>
       </nav>
 
       <main class="content">
@@ -117,6 +146,12 @@ async function onLogout(): Promise<void> {
 </template>
 
 <style scoped>
+/* メニューの濃い紺色。ホームの青い帯（#2f5d8a）と同じ系統の色にする */
+.layout {
+  --menu-bg: linear-gradient(180deg, #14243a 0%, #1b3150 100%);
+  --menu-text: rgba(255, 255, 255, 0.72);
+}
+
 /* ---- スマホ（幅 768px 未満） ---- */
 .mobile-header {
   position: sticky;
@@ -124,31 +159,62 @@ async function onLogout(): Promise<void> {
   z-index: 50;
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  gap: 10px;
   height: 56px;
-  padding: 0 8px 0 16px;
-  background: var(--color-primary);
+  padding: 0 4px 0 16px;
+  background: #14243a;
   color: #fff;
+  box-shadow: 0 2px 8px rgba(16, 24, 40, 0.18);
 }
 
 .mobile-title {
+  flex: 1;
   font-weight: 700;
 }
 
-.menu-button {
+.icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   width: 44px;
   padding: 0;
   border: none;
+  border-radius: 10px;
   background: none;
+  color: inherit;
+}
+
+.icon-button:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+/* ロゴの代わりの、角の丸い四角に「¥」 */
+.brand-mark {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #4f86bd 0%, #2f5d8a 100%);
   color: #fff;
-  font-size: 26px;
+  font-weight: 700;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+}
+
+.brand-mark.small {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  font-size: 14px;
 }
 
 .menu-backdrop {
   position: fixed;
   inset: 0;
   z-index: 90;
-  background: rgba(31, 41, 51, 0.45);
+  background: rgba(16, 24, 40, 0.5);
 }
 
 .side-menu {
@@ -159,12 +225,13 @@ async function onLogout(): Promise<void> {
   z-index: 100;
   display: flex;
   flex-direction: column;
-  width: 240px;
-  padding: 8px 0 16px;
-  background: var(--color-surface);
-  box-shadow: var(--shadow);
+  width: 260px;
+  padding: 12px 12px calc(16px + env(safe-area-inset-bottom));
+  background: var(--menu-bg);
+  color: #fff;
+  box-shadow: -8px 0 24px rgba(0, 0, 0, 0.25);
   transform: translateX(100%);
-  transition: transform 0.2s;
+  transition: transform 0.22s ease;
 }
 
 .side-menu.open {
@@ -174,41 +241,79 @@ async function onLogout(): Promise<void> {
 .menu-top {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: 0 8px 8px 16px;
+  gap: 12px;
+  padding: 4px 4px 20px 8px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.brand {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  line-height: 1.3;
 }
 
 .app-name {
+  font-size: 18px;
   font-weight: 700;
-  color: var(--color-primary);
 }
 
-.menu-close {
-  width: 44px;
-  padding: 0;
-  border: none;
-  background: none;
-  font-size: 18px;
+.app-sub {
+  color: rgba(255, 255, 255, 0.55);
+  font-size: 12px;
+}
+
+.menu-links {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 }
 
 .menu-link {
+  position: relative;
   display: flex;
   align-items: center;
-  min-height: 48px;
-  padding: 0 20px;
-  color: var(--color-text);
+  gap: 12px;
+  width: 100%;
+  min-height: 46px;
+  padding: 0 14px;
+  border: none;
+  border-radius: 10px;
+  background: none;
+  color: var(--menu-text);
+  font-size: 15px;
   text-decoration: none;
+  transition:
+    background 0.15s,
+    color 0.15s;
 }
 
+.menu-link:hover {
+  background: rgba(255, 255, 255, 0.06);
+  color: #fff;
+}
+
+/* 選んでいる項目：少し明るい帯＋左に水色の線 */
 .menu-link.active {
-  background: var(--color-primary-light);
-  color: var(--color-primary);
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
   font-weight: 700;
-  box-shadow: inset 4px 0 0 var(--color-primary);
+}
+
+.menu-link.active::before {
+  content: '';
+  position: absolute;
+  top: 10px;
+  bottom: 10px;
+  left: 0;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: #7fb2e5;
 }
 
 .logout {
-  margin: auto 16px 0;
+  margin-top: auto;
 }
 
 .content {
@@ -217,11 +322,21 @@ async function onLogout(): Promise<void> {
      いちばん下のボタン（予算の保存など）が隠れたまま押せなくなる。ボタンをバーより上まで
      スクロールできるよう、下に大きめの余白を取る（iPhone の画面下の部分の分も足す） */
   padding-bottom: calc(120px + env(safe-area-inset-bottom));
-  max-width: 960px;
+  max-width: 1200px;
 }
 
 .page-title {
   display: none;
+}
+
+.fade-enter-active,
+.fade-leave-active {
+  transition: opacity 0.2s;
+}
+
+.fade-enter-from,
+.fade-leave-to {
+  opacity: 0;
 }
 
 /* ---- PC（幅 768px 以上）：メニューを左に常に出す ---- */
@@ -248,29 +363,24 @@ async function onLogout(): Promise<void> {
     height: 100vh;
     width: var(--menu-width);
     flex-shrink: 0;
-    border-right: 1px solid var(--color-border);
+    padding: 20px 12px;
     box-shadow: none;
     transform: none;
     transition: none;
   }
 
-  .menu-top {
-    padding: 16px 20px;
-  }
-
-  .app-name {
-    font-size: 20px;
-  }
-
   .content {
     flex: 1;
-    padding: 24px 32px;
+    min-width: 0;
+    padding: 28px 32px;
   }
 
   .page-title {
     display: block;
-    margin: 0 0 16px;
+    margin: 0 0 20px;
     font-size: 24px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
   }
 }
 </style>
