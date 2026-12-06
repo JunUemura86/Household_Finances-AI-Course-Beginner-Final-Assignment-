@@ -1,8 +1,10 @@
 <script setup lang="ts">
 // SC-11 ローン一覧（F-28、D-4 3-8）
 // 残高・進み具合・完済予定・残高の合計は、サーバー（API-51）が計算した値を出す
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import { NAlert, NButton, NEmpty, NProgress, NSpin, NTag } from 'naive-ui'
+import AppIcon from '@/components/AppIcon.vue'
 import HelpButton from '@/components/HelpButton.vue'
 import { asApiError } from '@/api/client'
 import { fetchLoans, type LoanListItem } from '@/api/loans'
@@ -30,123 +32,294 @@ onMounted(async () => {
 
 const monthText = (month: string | null) =>
   month ? `${month.slice(0, 4)}/${month.slice(5, 7)}` : '－'
+
+// 帯の右上に出す、返済中のローンの数
+const activeCount = computed(() => loans.value.filter((l) => l.is_active).length)
 </script>
 
 <template>
-  <div class="card total">
-    残高の合計（返済中）
-    <strong>{{ formatYen(total) }}</strong>
-  </div>
+  <div class="loans">
+    <!-- 上の段：繰上返済の試算 -->
+    <div class="head-row">
+      <span class="sim-note"
+        >繰上返済<HelpButton term="prepayment" />をしたら利息がいくら減るかを比べられます</span
+      >
+      <RouterLink v-slot="{ navigate }" to="/loans/simulation" custom>
+        <NButton secondary size="large" @click="navigate">
+          <template #icon><AppIcon name="chart" /></template>
+          繰上返済の試算
+        </NButton>
+      </RouterLink>
+    </div>
 
-  <p v-if="loading" class="sub-text">読み込み中…</p>
-  <p v-else-if="loadError" class="field-error" role="alert">{{ loadError }}</p>
-  <ul v-else-if="loans.length" class="list">
-    <li v-for="loan in loans" :key="loan.id">
-      <button type="button" class="list-row loan-row" @click="router.push(`/loans/${loan.id}`)">
-        <span class="loan-top">
-          <strong>{{ loan.label }}</strong>
-          <span v-if="!loan.is_active" class="badge ended">完済</span>
-        </span>
-        <span class="loan-balance">残高 {{ formatYen(loan.balance) }}</span>
-        <span
-          class="bar"
-          role="progressbar"
-          :aria-valuenow="loan.progress_rate"
-          aria-valuemin="0"
-          aria-valuemax="100"
-          :aria-label="`${loan.label}の返済の進み具合`"
+    <!-- 残高の合計（いちばん大事な数字なので、色の付いた帯にする） -->
+    <section class="hero" aria-labelledby="total-title">
+      <header class="tile-head">
+        <span class="icon icon-on-dark" aria-hidden="true"><AppIcon name="house" /></span>
+        <h2 id="total-title" class="tile-title">残高の合計</h2>
+        <span class="chip chip-on-dark">返済中 {{ activeCount }}件</span>
+      </header>
+      <div class="hero-number">{{ formatYen(total) }}</div>
+    </section>
+
+    <div v-if="loading" class="loading">
+      <NSpin size="small" />
+      <span>読み込み中…</span>
+    </div>
+    <NAlert v-else-if="loadError" type="error" role="alert">{{ loadError }}</NAlert>
+    <ul v-else-if="loans.length" class="loan-grid">
+      <li v-for="loan in loans" :key="loan.id">
+        <button
+          type="button"
+          class="loan-card"
+          :class="{ ended: !loan.is_active }"
+          @click="router.push(`/loans/${loan.id}`)"
         >
-          <span class="bar-fill" :style="{ width: `${loan.progress_rate}%` }" />
-        </span>
-        <span class="loan-bottom sub-text">
-          <span>{{ loan.progress_rate }}% 返済済み</span>
-          <span>完済予定 {{ monthText(loan.payoff_month) }}</span>
-        </span>
-      </button>
-    </li>
-  </ul>
-  <div v-else class="card">まだローンがありません。右下の ＋ から登録できます。</div>
+          <span class="loan-top">
+            <span class="kind-box" aria-hidden="true"><AppIcon name="house" /></span>
+            <span class="loan-name">{{ loan.label }}</span>
+            <NTag v-if="!loan.is_active" size="small" round :bordered="false">完済</NTag>
+            <AppIcon name="chevronRight" :size="18" class="chevron" />
+          </span>
+          <span class="balance-label">残高</span>
+          <span class="balance">{{ formatYen(loan.balance) }}</span>
+          <NProgress
+            type="line"
+            status="success"
+            :percentage="loan.progress_rate"
+            :show-indicator="false"
+            :height="10"
+            :border-radius="5"
+            :aria-label="`${loan.label}の返済の進み具合`"
+          />
+          <span class="loan-bottom">
+            <span
+              ><strong>{{ loan.progress_rate }}%</strong> 返済済み</span
+            >
+            <span>完済予定 {{ monthText(loan.payoff_month) }}</span>
+          </span>
+        </button>
+      </li>
+    </ul>
+    <section v-else class="tile">
+      <NEmpty description="まだローンがありません。右下の ＋ から登録できます。" />
+    </section>
 
-  <div class="bottom-actions">
-    <RouterLink to="/loans/simulation" class="button sim-link">繰上返済の試算</RouterLink>
-    <span class="sub-text"
-      >繰上返済<HelpButton term="prepayment" />をしたら利息がいくら減るかを比べられます</span
-    >
+    <button type="button" class="fab" aria-label="ローンを登録" @click="router.push('/loans/new')">
+      <AppIcon name="plus" :size="28" />
+    </button>
   </div>
-
-  <button type="button" class="fab" aria-label="ローンを登録" @click="router.push('/loans/new')">
-    ＋
-  </button>
 </template>
 
 <style scoped>
-.total {
+.loans {
+  font-variant-numeric: tabular-nums;
+  padding-bottom: 88px; /* 右下の＋ボタンに、いちばん下のカードが隠れないように */
+}
+
+/* ---- 上の段 ---- */
+.head-row {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 12px;
-  margin-bottom: 12px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin-bottom: 16px;
 }
 
-.total strong {
-  font-size: 20px;
+.sim-note {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  color: var(--color-sub);
+  font-size: 13px;
 }
 
-.loan-row {
+/* ---- 残高の合計（色の付いた帯） ---- */
+.hero {
+  margin-bottom: 16px;
+  padding: 20px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #2f5d8a 0%, #1f3f63 100%);
+  color: #fff;
+}
+
+.tile-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.tile-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+}
+
+.chip {
+  margin-left: auto;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.icon-on-dark,
+.chip-on-dark {
+  background: rgba(255, 255, 255, 0.16);
+  color: #fff;
+}
+
+.hero-number {
+  font-size: 32px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 32px;
+  color: var(--color-sub);
+}
+
+/* ---- ローンのカード（PC では2列） ---- */
+.loan-grid {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+@media (min-width: 768px) {
+  .loan-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.tile,
+.loan-card {
+  border: 1px solid #e6eaf0;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow:
+    0 1px 2px rgba(16, 24, 40, 0.04),
+    0 4px 12px rgba(16, 24, 40, 0.06);
+}
+
+.tile {
+  padding: 20px;
+}
+
+.loan-card {
+  display: flex;
   flex-direction: column;
-  align-items: stretch;
-  gap: 4px;
-  padding: 12px 16px;
+  gap: 6px;
+  width: 100%;
+  height: 100%;
+  padding: 16px 20px;
+  color: inherit;
+  text-align: left;
+  transition:
+    box-shadow 0.15s,
+    transform 0.15s;
+}
+
+.loan-card:hover {
+  box-shadow:
+    0 2px 4px rgba(16, 24, 40, 0.06),
+    0 8px 20px rgba(16, 24, 40, 0.1);
+  transform: translateY(-1px);
+}
+
+/* 完済したローンは、薄くして目立たなくする */
+.loan-card.ended {
+  opacity: 0.6;
 }
 
 .loan-top {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
+  margin-bottom: 4px;
 }
 
-.badge.ended {
-  background: var(--color-bg);
-  color: var(--color-sub);
+.kind-box {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  background: #fdf1e5;
+  color: #d9822b;
 }
 
-.bar {
-  display: block;
-  height: 10px;
-  border-radius: 5px;
-  background: var(--color-bg);
+.loan-name {
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.bar-fill {
-  display: block;
-  height: 100%;
-  border-radius: 5px;
-  background: var(--color-primary);
+.chevron {
+  color: #a8b3c0;
+}
+
+.balance-label {
+  color: var(--color-sub);
+  font-size: 12px;
+}
+
+.balance {
+  margin-top: -4px;
+  font-size: 24px;
+  font-weight: 700;
 }
 
 .loan-bottom {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
+  gap: 4px 8px;
+  color: var(--color-sub);
+  font-size: 13px;
 }
 
-.bottom-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 12px;
-  margin: 16px 0 88px;
+.loan-bottom strong {
+  color: #1e8e3e;
 }
 
-.sim-link {
+/* ---- 右下の＋ボタン（収支一覧と同じ） ---- */
+.fab {
   display: inline-flex;
   align-items: center;
-  text-decoration: none;
+  justify-content: center;
+  box-shadow: 0 6px 16px rgba(47, 93, 138, 0.4);
+  transition:
+    transform 0.15s,
+    background-color 0.15s;
 }
 
-.bottom-actions .sub-text {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
+.fab:hover {
+  background: var(--color-primary-dark);
+  transform: translateY(-2px);
 }
 </style>
