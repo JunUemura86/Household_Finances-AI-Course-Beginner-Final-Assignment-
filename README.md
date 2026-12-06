@@ -200,6 +200,27 @@ BACKUP_DIR='/Users/（Mac のユーザー名）/Library/Mobile Documents/com~app
 
 日付の名前のフォルダ（例：`backup_2026-12-06`）に、データベースの書き出し（`database.sql`）と保険の PDF（`storage`）が入ります。30日分を残します。
 
+今すぐバックアップを取りたいときは、次のコマンドを使います（`manual_日時` のフォルダができ、30日で消える対象にはなりません）。
+
+```bash
+docker compose exec app bin/rails app:backup_now
+```
+
+### バックアップから戻す
+
+**今のデータは、バックアップの時点の内容に置き換わり、元に戻せません。** 迷ったら、先に `app:backup_now` で今の状態を残してから戻します。
+
+1. バックアップ先のフォルダの中から、戻したいフォルダの名前を選ぶ（例：`backup_2026-12-06`）
+2. 次のコマンドを動かし、確認に `yes` と打つ
+
+```bash
+docker compose exec app bin/rails "app:restore[backup_2026-12-06]"
+```
+
+3. 画面を再読み込みする
+
+データベースと保険の PDF が、両方とも戻ります。
+
 ### お知らせメールの設定（Gmail）
 
 1. 送り元にする Google アカウントで、[2段階認証プロセス](https://myaccount.google.com/signinoptions/two-step-verification) をオンにする

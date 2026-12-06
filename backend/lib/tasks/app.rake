@@ -1,5 +1,6 @@
 # このアプリ専用の小さな手順
 require "io/console"
+require "open3"
 
 namespace :app do
   # 家族共通のパスワードから、.env に書く APP_PASSWORD_HASH の1行を作る（NF-16、D-7 3-2）
@@ -46,5 +47,54 @@ namespace :app do
     puts "#{recipients.size}件の送り先に、テストのメールを送りました。届いているか確かめてください"
   rescue Net::SMTPAuthenticationError
     abort "Gmail にログインできませんでした。GMAIL_ADDRESS と GMAIL_APP_PASSWORD（アプリパスワード）を確かめてください"
+  end
+
+  # 今すぐバックアップを取る（毎日のバックアップとは別。30日で消える対象にはしない）
+  # 使い方：docker compose exec app bin/rails app:backup_now
+  desc "今すぐバックアップを取る（manual_日時 のフォルダ）"
+  task backup_now: :environment do
+    folder = BackupRunner.snapshot
+    puts "バックアップを取りました：#{File.basename(folder)}（.env の BACKUP_DIR のフォルダの中）"
+  end
+
+  # バックアップのフォルダから、データベースと保険の PDF を元に戻す（MC-15）
+  # 使い方：docker compose exec app bin/rails "app:restore[backup_2026-12-06]"
+  # 今のデータは、バックアップの時点の内容で置き換わる（元に戻せない）ので、yes と打たないと戻さない
+  desc "バックアップのフォルダから、データベースと保険の PDF を元に戻す"
+  task :restore, [ :folder ] => :environment do |_task, args|
+    abort "戻すフォルダの名前を書いてください。例：bin/rails \"app:restore[backup_2026-12-06]\"" if args[:folder].blank?
+
+    folder = File.join(ENV.fetch("BACKUP_TARGET", "/backup"), File.basename(args[:folder]))
+    sql = File.join(folder, "database.sql")
+    abort "#{File.basename(folder)} に database.sql がありません" unless File.exist?(sql)
+
+    puts "#{File.basename(folder)} の時点の内容に戻します。今のデータは置き換わり、元に戻せません。"
+    print "よければ yes と打ってください："
+    answer = ENV["CONFIRM"] == "yes" ? "yes" : $stdin.gets.to_s.strip
+    abort "やめました" unless answer == "yes"
+
+    db = ActiveRecord::Base.connection_db_config.configuration_hash
+    command = [ "mysql", "-h", db[:host].to_s, "-u", db[:username].to_s, "--skip-ssl-verify-server-cert", db[:database].to_s ]
+    _, error, status = Open3.capture3({ "MYSQL_PWD" => db[:password].to_s }, *command, stdin_data: File.read(sql))
+    abort "データベースを戻せませんでした：#{error.strip}" unless status.success?
+
+    storage_backup = File.join(folder, "storage")
+    storage = ActiveStorage::Blob.service.try(:root)
+    if storage && Dir.exist?(storage_backup)
+      FileUtils.rm_rf(Dir.children(storage).map { |name| File.join(storage, name) })
+      FileUtils.cp_r(Dir.children(storage_backup).map { |name| File.join(storage_backup, name) }, storage)
+    end
+    puts "戻しました。画面を再読み込みしてください"
+  end
+
+  # 速さの確認（MC-16、NF-04〜06）のための、10年分の作り物のデータ（収支 約3万件）を入れる
+  # 本物のデータと混ざるので、先に bin/rails app:backup_now でバックアップを取り、終わったら app:restore で戻す
+  # 使い方：docker compose exec -e FAKE_DATA_OK=yes app bin/rails app:fake_data
+  # 毎時の処理がメールを送ったり固定費を記録したりしないよう、保険と固定費は入れない
+  desc "速さの確認のための、10年分の作り物のデータを入れる（FAKE_DATA_OK=yes が必要）"
+  task fake_data: :environment do
+    abort "本物のデータと混ざります。先にバックアップを取り、FAKE_DATA_OK=yes を付けて動かしてください" unless ENV["FAKE_DATA_OK"] == "yes"
+
+    FakeData.new.insert
   end
 end
