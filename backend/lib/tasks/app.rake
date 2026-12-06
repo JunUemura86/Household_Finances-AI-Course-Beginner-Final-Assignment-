@@ -31,4 +31,20 @@ namespace :app do
     puts
     puts "書いたら docker compose up -d で Rails を起動し直すと、新しいパスワードが使えます"
   end
+
+  # お知らせメールの設定（.env の MAIL_ENABLED・GMAIL_ADDRESS・GMAIL_APP_PASSWORD・NOTIFY_TO）を確かめるため、
+  # 送り先にテストのメールを1通送る
+  # 使い方：docker compose exec app bin/rails app:test_mail
+  desc "お知らせメールの送り先に、設定の確認のメールを1通送る"
+  task test_mail: :environment do
+    abort ".env の MAIL_ENABLED が true ではありません。README の手順で設定してください" unless ENV["MAIL_ENABLED"] == "true"
+
+    recipients = ENV["NOTIFY_TO"].to_s.split(",").map(&:strip).reject(&:empty?)
+    abort ".env の NOTIFY_TO（送り先）が空です" if recipients.empty?
+
+    SystemMailer.test_mail(to: recipients).deliver_now
+    puts "#{recipients.size}件の送り先に、テストのメールを送りました。届いているか確かめてください"
+  rescue Net::SMTPAuthenticationError
+    abort "Gmail にログインできませんでした。GMAIL_ADDRESS と GMAIL_APP_PASSWORD（アプリパスワード）を確かめてください"
+  end
 end
