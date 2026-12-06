@@ -2,6 +2,8 @@
 // SC-06 予算（F-12、F-13、D-4 2-4）：予算と使った金額。予算は家族全体で1つ
 // 予算と使った金額はサーバー（API-08）から受け取り、使った割合だけ画面で計算する
 import { computed, reactive, ref, watch } from 'vue'
+import { NAlert, NButton, NEmpty, NInput, NProgress, NSpin, NTag } from 'naive-ui'
+import AppIcon from '@/components/AppIcon.vue'
 import KakeiboTabs from '@/components/KakeiboTabs.vue'
 import MonthSwitcher from '@/components/MonthSwitcher.vue'
 import { filters } from '@/components/useFilters'
@@ -10,8 +12,7 @@ import { asApiError } from '@/api/client'
 import { fetchBudgets, saveBudgets, type BudgetRow } from '@/api/budgets'
 import { formatMonth, formatYen } from '@/utils/format'
 import { preventImeEnter } from '@/utils/ime'
-import { parseInteger } from '@/utils/number'
-import { vHalfWidthNumber } from '@/components/halfWidthNumber'
+import { parseInteger, toHalfWidthNumber } from '@/utils/number'
 
 // ---- 読み込み ----
 const rows = ref<BudgetRow[]>([])
@@ -51,6 +52,17 @@ const statuses = computed(() =>
     .map((r) => ({ ...r, rate: r.budget > 0 ? Math.round((r.spent / r.budget) * 100) : 0 })),
 )
 
+/** 上の帯に出す、予算を決めている費目の合計 */
+const total = computed(() => {
+  const budget = statuses.value.reduce((sum, r) => sum + r.budget, 0)
+  const spent = statuses.value.reduce((sum, r) => sum + r.spent, 0)
+  return { budget, spent, rate: budget > 0 ? Math.round((spent / budget) * 100) : 0 }
+})
+
+// 使った割合で色を変える：80% までは青、100% までは黄色、超えたら赤（ホームと同じ）
+const budgetStatus = (rate: number) =>
+  rate > 100 ? 'error' : rate > 80 ? 'warning' : ('default' as const)
+
 // ---- 予算の編集（API-09：全部の費目をまとめて保存する） ----
 const editing = ref(false)
 const form = reactive<Record<number, { monthly: string; monthOnly: string }>>({})
@@ -72,6 +84,14 @@ function startEdit(): void {
 /** 空なら null、数として読めればその数、読めなければ入力した文字のまま（サーバーに間違いを返してもらう） */
 const toAmount = (text: string): number | string | null =>
   parseInteger(text) ?? (text.trim() || null)
+
+/** 欄から離れたときに、全角の数字を半角に書き換える（入力中は日本語入力の変換を邪魔しないよう書き換えない） */
+function toHalfWidth(
+  row: { monthly: string; monthOnly: string },
+  key: 'monthly' | 'monthOnly',
+): void {
+  row[key] = toHalfWidthNumber(row[key])
+}
 
 async function save(): Promise<void> {
   sending.value = true
@@ -95,174 +115,420 @@ async function save(): Promise<void> {
 </script>
 
 <template>
-  <KakeiboTabs />
+  <div class="budgets">
+    <KakeiboTabs />
 
-  <div class="toolbar">
-    <MonthSwitcher />
-  </div>
+    <div class="head-row">
+      <MonthSwitcher />
+      <NButton v-if="!editing && !loadError" type="primary" size="large" @click="startEdit">
+        <template #icon><AppIcon name="edit" /></template>
+        予算を編集
+      </NButton>
+    </div>
 
-  <p class="card budget-help">
-    予算は、<strong>毎月同じ金額</strong>が自動で使われます（一度決めれば、月ごとに入れ直す必要はありません）。特定の月だけ変えたいときは、「予算を編集」で<strong>「この月だけ」</strong>に金額を入れます。
-  </p>
+    <NAlert type="info" :show-icon="false" class="help">
+      予算は、<strong>毎月同じ金額</strong>が自動で使われます（一度決めれば、月ごとに入れ直す必要はありません）。特定の月だけ変えたいときは、「予算を編集」で<strong>「この月だけ」</strong>に金額を入れます。
+    </NAlert>
 
-  <p v-if="loading && !rows.length" class="sub-text">読み込み中…</p>
-  <p v-else-if="loadError" class="field-error" role="alert">{{ loadError }}</p>
+    <div v-if="loading && !rows.length" class="loading">
+      <NSpin size="small" />
+      <span>読み込み中…</span>
+    </div>
+    <NAlert v-else-if="loadError" type="error" role="alert">{{ loadError }}</NAlert>
 
-  <template v-else-if="!editing">
-    <ul v-if="statuses.length" class="list budgets">
-      <li v-for="s in statuses" :key="s.category_id" class="budget">
-        <div class="budget-top">
-          <strong>{{ s.name }}</strong>
-          <span>{{ formatYen(s.spent) }} / {{ formatYen(s.budget) }}</span>
+    <template v-else-if="!editing">
+      <template v-if="statuses.length">
+        <!-- 予算の合計（ホームの収支と同じ、色の付いた帯） -->
+        <section class="hero" aria-labelledby="total-title">
+          <header class="hero-head">
+            <span class="icon icon-on-dark" aria-hidden="true"><AppIcon name="pie" /></span>
+            <h2 id="total-title" class="hero-title">予算の合計</h2>
+            <span class="chip-on-dark">{{ formatMonth(filters.month) }}・家族全体</span>
+          </header>
+          <div class="hero-body">
+            <div>
+              <div class="label-on-dark">
+                {{ total.spent > total.budget ? 'オーバー' : '残り' }}
+              </div>
+              <div class="hero-number">
+                {{ formatYen(Math.abs(total.budget - total.spent)) }}
+              </div>
+            </div>
+            <dl class="hero-stats">
+              <div>
+                <dt>予算</dt>
+                <dd>{{ formatYen(total.budget) }}</dd>
+              </div>
+              <div>
+                <dt>使った金額</dt>
+                <dd>{{ formatYen(total.spent) }}</dd>
+              </div>
+            </dl>
+          </div>
+          <div class="ratio">
+            <div class="ratio-bar" role="img" :aria-label="`予算の${total.rate}%を使いました`">
+              <div class="ratio-fill" :style="{ width: `${Math.min(total.rate, 100)}%` }" />
+            </div>
+            <span class="ratio-text">予算の {{ total.rate }}% を使用</span>
+          </div>
+        </section>
+
+        <ul class="budget-grid">
+          <li v-for="s in statuses" :key="s.category_id" class="budget-card">
+            <div class="budget-top">
+              <span class="budget-name">{{ s.name }}</span>
+              <NTag v-if="s.month_only !== null" size="small" round :bordered="false" type="info"
+                >この月だけの金額</NTag
+              >
+              <span class="budget-rate" :class="`rate-${budgetStatus(s.rate)}`">{{ s.rate }}%</span>
+            </div>
+            <NProgress
+              type="line"
+              :percentage="Math.min(s.rate, 100)"
+              :status="budgetStatus(s.rate)"
+              :show-indicator="false"
+              :height="10"
+              :border-radius="5"
+              :aria-label="`${s.name}の予算の使用率`"
+            />
+            <div class="budget-bottom">
+              <span>{{ formatYen(s.spent) }} / {{ formatYen(s.budget) }}</span>
+              <span v-if="s.spent > s.budget" class="rate-error"
+                >{{ formatYen(s.spent - s.budget) }} オーバー</span
+              >
+              <span v-else>残り {{ formatYen(s.budget - s.spent) }}</span>
+            </div>
+          </li>
+        </ul>
+      </template>
+      <section v-else class="tile">
+        <NEmpty description="予算はまだ決めていません。「予算を編集」から決められます。" />
+      </section>
+    </template>
+
+    <form v-else class="tile" novalidate @submit.prevent="save" @keydown.enter="preventImeEnter">
+      <header class="tile-head">
+        <span class="icon icon-orange" aria-hidden="true"><AppIcon name="edit" /></span>
+        <h2 class="tile-title">予算を編集</h2>
+        <span class="chip">{{ formatMonth(filters.month) }}</span>
+      </header>
+      <p class="sub-text edit-note">
+        ふだんは「毎月」の列だけ入れれば十分です。「この月だけ」に入れると、{{
+          formatMonth(filters.month)
+        }}だけはその金額が「毎月」の金額の代わりに使われます。空にすると、その予算はなくなります。
+      </p>
+
+      <div class="edit-list">
+        <div class="edit-row edit-head" aria-hidden="true">
+          <span>費目</span>
+          <span>毎月</span>
+          <span>この月だけ</span>
         </div>
-        <div
-          class="bar"
-          role="progressbar"
-          :aria-valuenow="s.rate"
-          aria-valuemin="0"
-          aria-valuemax="100"
-          :aria-label="`${s.name}の予算の使用率`"
-        >
-          <div
-            class="bar-fill"
-            :class="{ over: s.rate > 100 }"
-            :style="{ width: `${Math.min(s.rate, 100)}%` }"
-          />
-        </div>
-        <div class="budget-bottom sub-text">
-          <span>
-            {{ s.rate }}%
-            <span v-if="s.month_only !== null" class="badge">この月だけの金額</span>
-          </span>
-          <span v-if="s.spent > s.budget" class="danger-text"
-            >{{ formatYen(s.spent - s.budget) }} 超過</span
+        <div v-for="c in rows" :key="c.category_id" class="edit-row">
+          <span class="edit-name">{{ c.name }}</span>
+          <NInput
+            v-model:value="form[c.category_id].monthly"
+            size="large"
+            class="amount-input"
+            :input-props="{ inputmode: 'numeric', 'aria-label': `${c.name}の毎月の予算` }"
+            @blur="toHalfWidth(form[c.category_id], 'monthly')"
           >
-          <span v-else>残り {{ formatYen(s.budget - s.spent) }}</span>
+            <template #suffix>円</template>
+          </NInput>
+          <NInput
+            v-model:value="form[c.category_id].monthOnly"
+            size="large"
+            class="amount-input"
+            :input-props="{ inputmode: 'numeric', 'aria-label': `${c.name}のこの月だけの予算` }"
+            @blur="toHalfWidth(form[c.category_id], 'monthOnly')"
+          >
+            <template #suffix>円</template>
+          </NInput>
         </div>
-      </li>
-    </ul>
-    <div v-else class="card">予算はまだ決めていません。「予算を編集」から決められます。</div>
-    <div class="actions">
-      <button type="button" class="primary" @click="startEdit">予算を編集</button>
-    </div>
-  </template>
+      </div>
 
-  <form v-else class="card" novalidate @submit.prevent="save" @keydown.enter="preventImeEnter">
-    <h2 class="edit-title">予算を編集（{{ formatMonth(filters.month) }}）</h2>
-    <p class="sub-text">
-      ふだんは「毎月」の列だけ入れれば十分です。「この月だけ」に入れると、{{
-        formatMonth(filters.month)
-      }}だけはその金額が「毎月」の金額の代わりに使われます。空にすると、その予算はなくなります。
-    </p>
-    <table class="edit-table">
-      <thead>
-        <tr>
-          <th>費目</th>
-          <th>毎月（円）</th>
-          <th>この月だけ（円）</th>
-        </tr>
-      </thead>
-      <tbody>
-        <tr v-for="c in rows" :key="c.category_id">
-          <td>{{ c.name }}</td>
-          <td>
-            <input
-              v-model="form[c.category_id].monthly"
-              v-half-width-number
-              type="text"
-              inputmode="numeric"
-              :aria-label="`${c.name}の毎月の予算`"
-            />
-          </td>
-          <td>
-            <input
-              v-model="form[c.category_id].monthOnly"
-              v-half-width-number
-              type="text"
-              inputmode="numeric"
-              :aria-label="`${c.name}のこの月だけの予算`"
-            />
-          </td>
-        </tr>
-      </tbody>
-    </table>
-    <p v-if="error" class="field-error" role="alert">{{ error }}</p>
-    <div class="form-buttons">
-      <button type="button" :disabled="sending" @click="editing = false">やめる</button>
-      <button type="submit" class="primary" :disabled="sending">保存</button>
-    </div>
-  </form>
+      <NAlert v-if="error" type="error" role="alert" class="form-error">{{ error }}</NAlert>
+      <div class="form-buttons">
+        <NButton size="large" :disabled="sending" @click="editing = false">やめる</NButton>
+        <NButton
+          type="primary"
+          size="large"
+          attr-type="submit"
+          class="save-button"
+          :loading="sending"
+          :disabled="sending"
+        >
+          保存
+        </NButton>
+      </div>
+    </form>
+  </div>
 </template>
 
 <style scoped>
-.budget {
-  padding: 12px 16px;
-  border-bottom: 1px solid var(--color-border);
+.budgets {
+  font-variant-numeric: tabular-nums; /* 数字の幅をそろえて、桁が縦にそろうようにする */
 }
 
-.budget:last-child {
-  border-bottom: none;
-}
-
-.budget-top,
-.budget-bottom {
+.head-row {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 12px;
+  margin-bottom: 16px;
 }
 
-.bar {
-  height: 10px;
-  margin: 6px 0;
-  border-radius: 5px;
-  background: var(--color-bg);
-  overflow: hidden;
+.help {
+  margin-bottom: 16px;
+  font-size: 14px;
 }
 
-.bar-fill {
-  height: 100%;
-  border-radius: 5px;
-  background: var(--color-primary);
-}
-
-.bar-fill.over {
-  background: var(--color-danger);
-}
-
-.actions {
+.loading {
   display: flex;
-  justify-content: flex-end;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 32px;
+  color: var(--color-sub);
+}
+
+/* ---- カード（ホームと同じ見た目） ---- */
+.tile,
+.budget-card {
+  border: 1px solid #e6eaf0;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow:
+    0 1px 2px rgba(16, 24, 40, 0.04),
+    0 4px 12px rgba(16, 24, 40, 0.06);
+}
+
+.tile {
+  padding: 20px;
+}
+
+.tile-head,
+.hero-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.tile-title,
+.hero-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.chip,
+.chip-on-dark {
+  margin-left: auto;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.chip {
+  background: #f1f4f8;
+  color: var(--color-sub);
+}
+
+.icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+}
+
+.icon-orange {
+  background: #fdf1e5;
+  color: #d9822b;
+}
+
+/* ---- 予算の合計（色の付いた帯） ---- */
+.hero {
+  margin-bottom: 16px;
+  padding: 20px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #2f5d8a 0%, #1f3f63 100%);
+  color: #fff;
+}
+
+.icon-on-dark,
+.chip-on-dark {
+  background: rgba(255, 255, 255, 0.16);
+  color: #fff;
+}
+
+.label-on-dark {
+  color: rgba(255, 255, 255, 0.75);
+  font-size: 13px;
+}
+
+.hero-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.hero-number {
+  font-size: 30px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.hero-stats {
+  display: flex;
+  gap: 24px;
+  margin: 0;
+}
+
+.hero-stats dt {
+  color: rgba(255, 255, 255, 0.75);
+  font-size: 13px;
+}
+
+.hero-stats dd {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.ratio {
+  display: flex;
+  align-items: center;
+  gap: 12px;
   margin-top: 16px;
 }
 
-.budget-help {
-  margin: 0 0 16px;
-  background: var(--color-primary-light);
-  border-color: var(--color-primary-light);
-  font-size: 14px;
+.ratio-bar {
+  flex: 1;
+  height: 8px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.2);
+  overflow: hidden;
 }
 
-.edit-title {
-  margin: 0 0 8px;
+.ratio-fill {
+  height: 100%;
+  border-radius: 4px;
+  background: #fff;
+}
+
+.ratio-text {
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+/* ---- 費目ごとの予算（PC では2列） ---- */
+.budget-grid {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+@media (min-width: 768px) {
+  .budget-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.budget-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px 20px;
+}
+
+.budget-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.budget-name {
+  font-weight: 700;
+}
+
+.budget-rate {
+  margin-left: auto;
   font-size: 18px;
+  font-weight: 700;
 }
 
-.edit-table {
-  width: 100%;
-  border-collapse: collapse;
+.budget-bottom {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 8px;
+  color: var(--color-sub);
+  font-size: 13px;
 }
 
-.edit-table th {
+.rate-default {
+  color: var(--color-primary);
+}
+
+.rate-warning {
+  color: #d9822b;
+}
+
+.rate-error {
+  color: var(--color-danger);
+  font-weight: 700;
+}
+
+/* ---- 編集 ---- */
+.edit-note {
+  margin: 0 0 16px;
+}
+
+.edit-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.edit-row {
+  display: grid;
+  grid-template-columns: minmax(5em, 1fr) minmax(0, 1.2fr) minmax(0, 1.2fr);
+  align-items: center;
+  gap: 8px;
+}
+
+.edit-head {
+  color: var(--color-sub);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.edit-name {
+  overflow: hidden;
   font-size: 14px;
-  text-align: left;
+  font-weight: 600;
+  text-overflow: ellipsis;
 }
 
-.edit-table td {
-  padding: 4px 4px 4px 0;
+.amount-input :deep(input) {
+  text-align: right;
 }
 
-.edit-table input {
-  width: 100%;
-  min-width: 0;
+.form-error {
+  margin-top: 12px;
+}
+
+.save-button {
+  min-width: 120px;
 }
 </style>
