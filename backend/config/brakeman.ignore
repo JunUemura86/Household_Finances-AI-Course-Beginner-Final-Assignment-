@@ -13,6 +13,13 @@
       "file": "app/controllers/api/recurrings_controller.rb",
       "code": "params.permit(:name, :amount, :category_id, :account_id, :cycle_months, :pay_day, :start_month, :end_month)",
       "note": "固定費の引き落とし口座（account_id）を選ぶのは、この項目の本来の使い方。使う人は家族だけで、口座はすべて同じ家計のもの。存在しない口座・消した口座を選べないことは Recurring のチェックで確かめている（段階7、利用者の確認済み）"
+    },
+    {
+      "warning_type": "Command Injection",
+      "fingerprint": "309908309fc869736214f5eaed51c8f41be31c9a4ea0e4ed7716946e1ced85d5",
+      "file": "app/services/backup_runner.rb",
+      "code": "Open3.capture3(\"MYSQL_PWD\" => ..., *[\"mysqldump\", ...])",
+      "note": "バックアップで mysqldump を呼ぶところ。渡す値はデータベースの設定（database.yml・.env）と、アプリが決めた保存先のファイル名だけで、画面からの入力は入らない。値は配列で1つずつ渡し、シェルを通さないので、命令として読まれない。パスワードは環境変数 MYSQL_PWD で渡し、画面やログに出さない（段階12、利用者の確認済み）"
     }
   ],
   "brakeman_version": "ignore-file"

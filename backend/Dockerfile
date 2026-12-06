@@ -4,10 +4,11 @@
 # Ruby の番号は backend/.ruby-version と合わせる（D-7 3-1）
 FROM ruby:4.0.10-slim
 
-# Rails と MySQL につなぐ道具（mysql2）を入れるのに必要な部品
+# Rails と MySQL につなぐ道具（mysql2）を入れるのに必要な部品と、
+# 毎朝のバックアップでデータベースを書き出す道具（default-mysql-client の mysqldump：D-6 2-3）
 RUN apt-get update -qq \
   && apt-get install -y --no-install-recommends \
-    build-essential git pkg-config libyaml-dev default-libmysqlclient-dev \
+    build-essential git pkg-config libyaml-dev default-libmysqlclient-dev default-mysql-client \
   && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
