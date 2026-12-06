@@ -1,13 +1,14 @@
 # 見せるための作り物のデータ（README の画面イメージ・操作動画、AWS に載せるときのダミーデータ）
 #
 # - 銀行・保険会社・お店の名前は、すべて「〇〇銀行」のような架空のもの。金額も作り物
-# - 今日の日付を基準に、収支は3か月分（先々月・先月・今月の今日まで）、月末残高は12か月分を作る
+# - 今日の日付を基準に、収支は12か月分（11か月前から今月の今日まで）、月末残高は先月までの12か月分を作る
 # - 保険・ローン・固定費は、ふつうの保存の仕組み（モデル）を通して作る。
 #   固定費・ローンの返済額などが、本物と同じ計算で入るようにするため
 # - 名義・費目・保険の種類は、最初のデータ（db/seeds.rb）のものを名前で探して使う
 # - 毎回同じデータになるよう、乱数の種を決めておく
 class DemoData
   SEED = 20_261_206
+  MONTHS = 12
 
   # 口座払い・カード払いの、よく使うお店（お店の名前 → 費目の名前、金額の幅）
   SHOPS = [
@@ -25,7 +26,7 @@ class DemoData
     @random = Random.new(SEED)
     @today = Date.current
     @this_month = @today.beginning_of_month
-    @first_month = @this_month.advance(months: -2)
+    @first_month = @this_month.advance(months: -(MONTHS - 1))
   end
 
   def insert
@@ -38,7 +39,7 @@ class DemoData
       insert_loans
       insert_recurrings
       insert_transactions
-      # 固定費（保険・ローンから作られたものも含む）を、先々月の1日から今日まで記録する
+      # 固定費（保険・ローンから作られたものも含む）を、最初の月の1日から今日まで記録する
       Recurring.update_all(recorded_through: @first_month - 1)
       RecurringRecorder.run(today: @today)
     end
@@ -159,7 +160,7 @@ class DemoData
   end
 
   def insert_transactions
-    3.times do |i|
+    MONTHS.times do |i|
       month = @first_month.advance(months: i)
       last_day = month == @this_month ? @today.day : month.end_of_month.day
       insert_salaries(month, last_day)
@@ -189,10 +190,16 @@ class DemoData
   end
 
   # 給与は25日。今月の25日がまだ来ていなければ、今日の日付で入れる（ホームの収入が0円にならないように）
+  # 賞与は6月・12月の10日（今月の10日がまだ来ていなければ入れない）
   def insert_salaries(month, last_day)
     day = [ 25, last_day ].min
     { @salary_h => 320_000, @salary_w => 210_000 }.each do |account, amount|
       record(month.change(day:), "income", amount, "給与（〇〇株式会社）", "給与", account:)
+    end
+    return unless [ 6, 12 ].include?(month.month) && last_day >= 10
+
+    { @salary_h => 450_000, @salary_w => 300_000 }.each do |account, amount|
+      record(month.change(day: 10), "income", amount, "賞与（〇〇株式会社）", "賞与", account:)
     end
   end
 
