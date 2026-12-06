@@ -50,6 +50,14 @@ const icons = {
   chevronRight: [path('M9 6l6 6-6 6')],
   check: [path('M5 12l5 5 9-10')],
   alert: [path('M12 4l9 16H3z'), path('M12 10v4M12 17.5v.01')],
+  search: [circle(11, 11, 6.5), path('M16 16l4.5 4.5')],
+  upload: [
+    path('M12 15V4M7.5 8.5L12 4l4.5 4.5'),
+    path('M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3'),
+  ],
+  plus: [path('M12 5v14M5 12h14')],
+  edit: [path('M4 20h4L19 9l-4-4L4 16z'), path('M13.5 6.5l4 4')],
+  file: [path('M6 3h8l4 4v14H6z'), path('M14 3v4h4M9 12h6M9 16h6')],
   question: [
     circle(12, 12, 9),
     path('M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .8-1 1.5v.4M12 17v.01'),
