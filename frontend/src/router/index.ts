@@ -95,6 +95,24 @@ router.beforeEach(async (to) => {
   return true
 })
 
+// 画面のファイルを読み込めなかったとき（D-7 1-4）
+// 画面を開いたままの間に新しい build をすると、古い画面のファイルが消えて、まだ開いていない画面を読み込めなくなる。
+// そのときは、開こうとした画面の住所でページを1回だけ読み込み直し、新しいファイルを使う。
+// 何度も読み込み直さないよう、読み込み直したことをこのタブの中だけ覚えておく（sessionStorage）
+const RELOADED_KEY = 'reloadedForChunk'
+
+const isChunkLoadError = (error: unknown) =>
+  error instanceof Error &&
+  (error.name === 'ChunkLoadError' || /Loading (CSS )?chunk .+ failed/.test(error.message))
+
+router.onError((error, to) => {
+  if (!isChunkLoadError(error) || sessionStorage.getItem(RELOADED_KEY)) return
+  sessionStorage.setItem(RELOADED_KEY, '1')
+  window.location.assign(to.fullPath)
+})
+
 router.afterEach((to) => {
   document.title = `${to.meta.title} | 家計簿`
+  // 画面を開けたら、次にファイルが消えたときにまた1回読み込み直せるようにする
+  sessionStorage.removeItem(RELOADED_KEY)
 })
