@@ -97,4 +97,17 @@ namespace :app do
 
     FakeData.new.insert
   end
+
+  # 見せるための作り物のデータ（README の画面イメージ・操作動画、AWS に載せるときのダミーデータ）を入れる
+  # 本物のデータと混ざらないよう、口座・収支・保険・ローンが1件もない（最初のデータだけの）ときだけ入れる
+  # 使い方：docker compose exec -e DEMO_DATA_OK=yes app bin/rails app:demo_data
+  desc "見せるための作り物のデータを入れる（DEMO_DATA_OK=yes が必要。データが空のときだけ）"
+  task demo_data: :environment do
+    abort "作り物のデータを入れます。DEMO_DATA_OK=yes を付けて動かしてください" unless ENV["DEMO_DATA_OK"] == "yes"
+    if [ Account, Transaction, Insurance, Loan ].any?(&:exists?)
+      abort "口座・収支・保険・ローンのどれかがすでにあります。本物のデータと混ざらないよう、空のときだけ入れます"
+    end
+
+    DemoData.new.insert
+  end
 end
