@@ -243,7 +243,7 @@ frontend/
 | `GMAIL_ADDRESS` | お知らせメールを送る Gmail のアドレス | 秘密 |
 | `GMAIL_APP_PASSWORD` | Gmail のアプリパスワード（NF-18） | 秘密 |
 | `NOTIFY_TO` | お知らせメールの送り先（夫婦2人。カンマで区切る） | 秘密 |
-| `BACKUP_DIR` | バックアップ先のフォルダ（NF-21） | PC ごとの値 |
+| `BACKUP_DIR` | バックアップ先のフォルダ（NF-21）。空白が入るときは `'…'` で囲む。`docker-compose.yml` が箱の中の `/backup` につなぐ | PC ごとの値 |
 | `DB_HOST`・`DB_NAME`・`DB_USERNAME` | データベースの場所と名前 | PC ごとの値 |
 | `APP_HTTPS` | HTTPS で動かすか。AWS のときだけ `true` にし、Cookie を HTTPS のときだけ送る（D-9 2-4） | 動かす場所ごとの値 |
 | `MAIL_ENABLED` | お知らせメールを送るか。自宅では `true`、AWS では `false`（送らずにログに残す：D-9 3-5） | 動かす場所ごとの値 |
@@ -251,6 +251,7 @@ frontend/
 - パスワードのハッシュは、パスワードを打ち込むと作ってくれる小さな手順を用意し、README に使い方を書く。パスワードそのものは、どこにも保存しない
   - 手順：`docker compose exec app bin/rails app:password_hash`（`backend/lib/tasks/app.rake`）。打った文字は画面に出さない
   - ハッシュには `$` が入る。Docker は `.env` の `$` を別の値に読み替えるので、`APP_PASSWORD_HASH='…'` のように `'…'` で囲んで書く。手順が出す1行は、最初からこの形にする
+- `.env` を変えたら、`docker compose up -d --force-recreate app` で箱を作り直して読み込ませる（起動し直すだけでは読み込まれない）
 - Rails の「暗号化した設定ファイル（credentials）」は使わない。D-2 で `.env` に決めていて、秘密の値の置き場所を1つにまとめたいため
 
 ## 用語の説明
@@ -286,3 +287,4 @@ frontend/
 | 2026-12-03 | 2-2 に、Rails がすでに使っている名前と重なるときの呼び名の決まりを追加 | 本番のアプリの段階2（Issue #11）で、transaction・recurring・reduce が Rails の名前と重なったため |
 | 2026-12-03 | 3-2 に、パスワードのハッシュを作る手順の名前と、.env に '…' で囲んで書く理由を追記 | 本番のアプリの段階3（Issue #13）で手順を作り、Docker が $ を読み替えると分かったため |
 | 2026-12-03 | 1-2 に models/concerns/（Hideable・Sortable）を追加 | 本番のアプリの段階4（Issue #15）で、口座・カード・費目・保険の種類に共通の処理をまとめたため |
+| 2026-12-06 | 3-2 に、BACKUP_DIR の書き方と、.env を変えたときの読み込ませ方を追記 | 本番のアプリの段階12（Issue #33）でバックアップとメールを設定したため |

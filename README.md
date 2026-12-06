@@ -192,7 +192,7 @@ npm run dev
 
 ### バックアップの設定
 
-`.env` の `BACKUP_DIR` に、バックアップを置く Mac のフォルダを書きます（例：iCloud Drive のフォルダ）。空白が入るので `'…'` で囲みます。書いたあとは `docker compose up -d` で起動し直します。
+`.env` の `BACKUP_DIR` に、バックアップを置く Mac のフォルダを書きます（例：iCloud Drive のフォルダ）。空白が入るので `'…'` で囲みます。書いたあとは `docker compose up -d --force-recreate app` で箱を作り直します。
 
 ```
 BACKUP_DIR='/Users/（Mac のユーザー名）/Library/Mobile Documents/com~apple~CloudDocs/家計簿バックアップ'
@@ -213,8 +213,10 @@ GMAIL_APP_PASSWORD=（アプリパスワード）
 NOTIFY_TO=（送り先1）,（送り先2）
 ```
 
-4. `docker compose up -d` で起動し直す
+4. `docker compose up -d --force-recreate app` で箱を作り直す（`.env` を変えたときは、作り直さないと読み込まれない）
 5. 届くか確かめる：`docker compose exec app bin/rails app:test_mail`（送り先にテストのメールが1通届く）
+
+送り先をあとから足すときは、`NOTIFY_TO` にカンマで区切って足し、4・5 をもう一度行います。
 
 ## フォルダ構成
 
@@ -256,7 +258,7 @@ Household_Finances/
 | 要件定義 | 完了 | #2 |
 | 設計 | 完了 | #5 |
 | 画面モック | 完了 | #7 |
-| 本番のアプリ（サーバー・画面とのつなぎ込み・テスト） | 作成中（全14段階のうち、段階11「ホーム・レポート」まで） | － |
+| 本番のアプリ（サーバー・画面とのつなぎ込み・テスト） | 作成中（全14段階のうち、段階12「毎朝の処理」まで） | － |
 | AWS へのデプロイ | これから | － |
 
 ## ドキュメント
