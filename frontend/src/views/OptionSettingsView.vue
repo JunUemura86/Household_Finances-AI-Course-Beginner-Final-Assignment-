@@ -3,6 +3,8 @@
 // 費目・保険の種類：並び替え（↑↓）・名前を変える・削除・追加。振り分けルール：直す・削除
 // 入力の確かめはサーバーが行い、間違いは項目の横に出す（D-4 1-5）
 import { computed, onMounted, ref } from 'vue'
+import { NAlert, NButton, NEmpty, NInput, NSelect, NSpin, NTag } from 'naive-ui'
+import AppIcon from '@/components/AppIcon.vue'
 import BaseDialog from '@/components/BaseDialog.vue'
 import SettingsTabs from '@/components/SettingsTabs.vue'
 import { confirmDialog } from '@/components/useConfirm'
@@ -180,6 +182,11 @@ async function removeInsuranceType(id: number, name: string): Promise<void> {
   if (ok) await sendFromList(() => deleteInsuranceType(id), '消しました')
 }
 
+// 振り分ける費目の選択欄（NSelect）の選択肢。まだ選んでいない（0）ときは `|| null` を付けて渡す
+const expenseCategoryOptions = computed(() =>
+  expenseCategories.value.map((c) => ({ label: c.name, value: c.id })),
+)
+
 // ---- 振り分けルール（API-40〜API-42：作るのは CSV の取り込みのときだけ） ----
 const ruleDialog = ref<number | null>(null)
 const ruleForm = ref({ keyword: '', category_id: 0 })
@@ -217,213 +224,453 @@ async function removeRule(): Promise<void> {
 </script>
 
 <template>
-  <SettingsTabs />
+  <div class="option-settings">
+    <SettingsTabs />
 
-  <nav class="sub-tabs" aria-label="選択肢の種類">
-    <button
-      v-for="t in subTabs"
-      :key="t.key"
-      type="button"
-      class="sub-tab"
-      :class="{ active: tab === t.key }"
-      :aria-pressed="tab === t.key"
-      @click="tab = t.key"
-    >
-      {{ t.label }}
-    </button>
-  </nav>
+    <!-- 中のタブ（上の設定のタブと同じ形で、少し小さくする） -->
+    <nav class="sub-tabs" aria-label="選択肢の種類">
+      <button
+        v-for="t in subTabs"
+        :key="t.key"
+        type="button"
+        class="sub-tab"
+        :class="{ active: tab === t.key }"
+        :aria-pressed="tab === t.key"
+        @click="tab = t.key"
+      >
+        {{ t.label }}
+      </button>
+    </nav>
 
-  <p v-if="loading" class="sub-text">読み込み中…</p>
-  <p v-else-if="loadError" class="field-error" role="alert">{{ loadError }}</p>
+    <div v-if="loading" class="loading">
+      <NSpin size="small" />
+      <span>読み込み中…</span>
+    </div>
+    <NAlert v-else-if="loadError" type="error" role="alert">{{ loadError }}</NAlert>
 
-  <!-- 費目 -->
-  <template v-else-if="tab === 'categories'">
-    <section v-for="group in categoryGroups" :key="group.kind" class="section">
-      <h2 class="section-title">{{ group.label }}</h2>
-      <ul class="list">
-        <li v-for="(c, index) in group.items" :key="c.id" class="option-row">
-          <span class="option-name">{{ c.name }}</span>
+    <!-- 費目：支出・収入のカード（PC では左右に並べる） -->
+    <template v-else-if="tab === 'categories'">
+      <div class="option-grid">
+        <section
+          v-for="group in categoryGroups"
+          :key="group.kind"
+          class="tile"
+          :aria-labelledby="`group-${group.kind}`"
+        >
+          <header class="tile-head">
+            <span
+              class="icon"
+              :class="group.kind === 'expense' ? 'icon-red' : 'icon-green'"
+              aria-hidden="true"
+              ><AppIcon name="book"
+            /></span>
+            <h2 :id="`group-${group.kind}`" class="tile-title">{{ group.label }}の費目</h2>
+            <span class="chip">{{ group.items.length }}件</span>
+          </header>
+          <ul class="option-list">
+            <li v-for="(c, index) in group.items" :key="c.id" class="option-row">
+              <span class="option-name">{{ c.name }}</span>
+              <span class="option-buttons">
+                <NButton
+                  quaternary
+                  circle
+                  size="large"
+                  :disabled="index === 0 || sending"
+                  :aria-label="`${c.name}を上へ`"
+                  @click="moveCategory(group.items, c.id, -1)"
+                >
+                  <template #icon><AppIcon name="chevronUp" /></template>
+                </NButton>
+                <NButton
+                  quaternary
+                  circle
+                  size="large"
+                  :disabled="index === group.items.length - 1 || sending"
+                  :aria-label="`${c.name}を下へ`"
+                  @click="moveCategory(group.items, c.id, 1)"
+                >
+                  <template #icon><AppIcon name="chevronDown" /></template>
+                </NButton>
+                <NButton
+                  quaternary
+                  circle
+                  size="large"
+                  :aria-label="`${c.name}の名前を変える`"
+                  @click="openName('category', c.id, c.kind)"
+                >
+                  <template #icon><AppIcon name="edit" /></template>
+                </NButton>
+                <NButton
+                  quaternary
+                  circle
+                  size="large"
+                  type="error"
+                  :disabled="sending"
+                  :aria-label="`${c.name}を消す`"
+                  @click="removeCategory(c.id, c.name)"
+                >
+                  <template #icon><AppIcon name="close" /></template>
+                </NButton>
+              </span>
+            </li>
+          </ul>
+          <NButton
+            dashed
+            size="large"
+            class="add-row"
+            @click="openName('category', null, group.kind)"
+          >
+            <template #icon><AppIcon name="plus" /></template>
+            {{ group.label }}の費目を追加
+          </NButton>
+        </section>
+      </div>
+      <p class="hint">
+        使われている費目を消すと、一覧から見えなくなります。過去の収支はそのまま残ります。
+      </p>
+    </template>
+
+    <!-- 保険の種類 -->
+    <section v-else-if="tab === 'insuranceTypes'" class="tile narrow" aria-labelledby="types-title">
+      <header class="tile-head">
+        <span class="icon icon-green" aria-hidden="true"><AppIcon name="shield" /></span>
+        <h2 id="types-title" class="tile-title">保険の種類</h2>
+        <span class="chip">{{ insuranceTypes.length }}件</span>
+      </header>
+      <ul class="option-list">
+        <li v-for="(t, index) in insuranceTypes" :key="t.id" class="option-row">
+          <span class="option-name">{{ t.name }}</span>
           <span class="option-buttons">
-            <button
-              type="button"
+            <NButton
+              quaternary
+              circle
+              size="large"
               :disabled="index === 0 || sending"
-              :aria-label="`${c.name}を上へ`"
-              @click="moveCategory(group.items, c.id, -1)"
+              :aria-label="`${t.name}を上へ`"
+              @click="moveInsuranceType(t.id, -1)"
             >
-              ↑
-            </button>
-            <button
-              type="button"
-              :disabled="index === group.items.length - 1 || sending"
-              :aria-label="`${c.name}を下へ`"
-              @click="moveCategory(group.items, c.id, 1)"
+              <template #icon><AppIcon name="chevronUp" /></template>
+            </NButton>
+            <NButton
+              quaternary
+              circle
+              size="large"
+              :disabled="index === insuranceTypes.length - 1 || sending"
+              :aria-label="`${t.name}を下へ`"
+              @click="moveInsuranceType(t.id, 1)"
             >
-              ↓
-            </button>
-            <button
-              type="button"
-              :aria-label="`${c.name}の名前を変える`"
-              @click="openName('category', c.id, c.kind)"
+              <template #icon><AppIcon name="chevronDown" /></template>
+            </NButton>
+            <NButton
+              quaternary
+              circle
+              size="large"
+              :aria-label="`${t.name}の名前を変える`"
+              @click="openName('insuranceType', t.id)"
             >
-              ✎
-            </button>
-            <button
-              type="button"
-              class="danger-outline"
+              <template #icon><AppIcon name="edit" /></template>
+            </NButton>
+            <NButton
+              quaternary
+              circle
+              size="large"
+              type="error"
               :disabled="sending"
-              :aria-label="`${c.name}を消す`"
-              @click="removeCategory(c.id, c.name)"
+              :aria-label="`${t.name}を消す`"
+              @click="removeInsuranceType(t.id, t.name)"
             >
-              ✕
-            </button>
+              <template #icon><AppIcon name="close" /></template>
+            </NButton>
           </span>
         </li>
       </ul>
-      <button type="button" class="add-row" @click="openName('category', null, group.kind)">
-        ＋ {{ group.label }}の費目を追加
-      </button>
+      <NButton dashed size="large" class="add-row" @click="openName('insuranceType', null)">
+        <template #icon><AppIcon name="plus" /></template>
+        保険の種類を追加
+      </NButton>
     </section>
-    <p class="sub-text">
-      使われている費目を消すと、一覧から見えなくなります。過去の収支はそのまま残ります。
-    </p>
-  </template>
 
-  <!-- 保険の種類 -->
-  <section v-else-if="tab === 'insuranceTypes'" class="section">
-    <ul class="list">
-      <li v-for="(t, index) in insuranceTypes" :key="t.id" class="option-row">
-        <span class="option-name">{{ t.name }}</span>
-        <span class="option-buttons">
-          <button
-            type="button"
-            :disabled="index === 0 || sending"
-            :aria-label="`${t.name}を上へ`"
-            @click="moveInsuranceType(t.id, -1)"
-          >
-            ↑
+    <!-- 振り分けルール -->
+    <section v-else class="tile narrow" aria-labelledby="rules-title">
+      <header class="tile-head">
+        <span class="icon icon-blue" aria-hidden="true"><AppIcon name="tag" /></span>
+        <h2 id="rules-title" class="tile-title">振り分けルール</h2>
+        <span class="chip">{{ rules.length }}件</span>
+      </header>
+      <p class="sub-text note">
+        CSV
+        の取り込みで「このお店は次から自動」にしたときに作られます。支出先にキーワードが含まれていたら、その費目になります。行を押すと直せます。
+      </p>
+      <ul v-if="rules.length" class="option-list">
+        <li v-for="r in rules" :key="r.id">
+          <button type="button" class="rule-row" @click="openRule(r.id)">
+            <span class="rule-keyword">「{{ r.keyword }}」</span>
+            <span class="rule-arrow" aria-hidden="true">→</span>
+            <span class="visually-hidden">は</span>
+            <NTag size="small" round :bordered="false" type="info">{{
+              categoryName(r.category_id)
+            }}</NTag>
+            <AppIcon name="chevronRight" :size="18" class="chevron" />
           </button>
-          <button
-            type="button"
-            :disabled="index === insuranceTypes.length - 1 || sending"
-            :aria-label="`${t.name}を下へ`"
-            @click="moveInsuranceType(t.id, 1)"
-          >
-            ↓
-          </button>
-          <button
-            type="button"
-            :aria-label="`${t.name}の名前を変える`"
-            @click="openName('insuranceType', t.id)"
-          >
-            ✎
-          </button>
-          <button
-            type="button"
-            class="danger-outline"
+        </li>
+      </ul>
+      <NEmpty v-else size="small" description="まだルールはありません。" class="empty" />
+    </section>
+
+    <BaseDialog
+      v-if="nameDialog"
+      :title="`${nameDialog.target === 'category' ? '費目' : '保険の種類'}を${nameDialog.id ? '直す' : '追加'}`"
+      @close="nameDialog = null"
+    >
+      <form novalidate @submit.prevent="saveName" @keydown.enter="preventImeEnter">
+        <div class="field">
+          <label for="opt-name">名前</label>
+          <NInput
+            v-model:value="nameText"
+            size="large"
+            :status="nameErrors.name ? 'error' : undefined"
+            :input-props="{ id: 'opt-name' }"
+          />
+          <span v-if="nameErrors.name" class="field-error">{{ nameErrors.name }}</span>
+        </div>
+        <NAlert v-if="nameErrors.form" type="error" role="alert">{{ nameErrors.form }}</NAlert>
+        <div class="form-buttons">
+          <span />
+          <NButton
+            type="primary"
+            size="large"
+            attr-type="submit"
+            class="save-button"
+            :loading="sending"
             :disabled="sending"
-            :aria-label="`${t.name}を消す`"
-            @click="removeInsuranceType(t.id, t.name)"
           >
-            ✕
-          </button>
-        </span>
-      </li>
-    </ul>
-    <button type="button" class="add-row" @click="openName('insuranceType', null)">
-      ＋ 保険の種類を追加
-    </button>
-  </section>
+            保存
+          </NButton>
+        </div>
+      </form>
+    </BaseDialog>
 
-  <!-- 振り分けルール -->
-  <section v-else class="section">
-    <p class="sub-text">
-      CSV
-      の取り込みで「このお店は次から自動」にしたときに作られます。支出先にキーワードが含まれていたら、その費目になります。行を押すと直せます。
-    </p>
-    <ul v-if="rules.length" class="list">
-      <li v-for="r in rules" :key="r.id">
-        <button type="button" class="list-row" @click="openRule(r.id)">
-          <span>「{{ r.keyword }}」</span>
-          <span>→ {{ categoryName(r.category_id) }}</span>
-        </button>
-      </li>
-    </ul>
-    <p v-else class="sub-text">まだルールはありません。</p>
-  </section>
-
-  <BaseDialog
-    v-if="nameDialog"
-    :title="`${nameDialog.target === 'category' ? '費目' : '保険の種類'}を${nameDialog.id ? '直す' : '追加'}`"
-    @close="nameDialog = null"
-  >
-    <form novalidate @submit.prevent="saveName" @keydown.enter="preventImeEnter">
-      <div class="field">
-        <label for="opt-name">名前</label>
-        <input id="opt-name" v-model="nameText" type="text" />
-        <span v-if="nameErrors.name" class="field-error">{{ nameErrors.name }}</span>
-      </div>
-      <p v-if="nameErrors.form" class="field-error" role="alert">{{ nameErrors.form }}</p>
-      <div class="form-buttons">
-        <span />
-        <button type="submit" class="primary" :disabled="sending">保存</button>
-      </div>
-    </form>
-  </BaseDialog>
-
-  <BaseDialog v-if="ruleDialog !== null" title="振り分けルールを直す" @close="ruleDialog = null">
-    <form novalidate @submit.prevent="saveRule" @keydown.enter="preventImeEnter">
-      <div class="field">
-        <label for="rule-keyword">キーワード（支出先にこの文字が含まれていたら）</label>
-        <input id="rule-keyword" v-model="ruleForm.keyword" type="text" />
-        <span class="sub-text"
-          >短くすると、同じ会社のどのお店にも効きます（例：「〇〇スーパー
-          駅前店」→「〇〇スーパー」）。</span
-        >
-        <span v-if="ruleErrors.keyword" class="field-error">{{ ruleErrors.keyword }}</span>
-      </div>
-      <div class="field">
-        <label for="rule-category">振り分ける費目</label>
-        <select id="rule-category" v-model.number="ruleForm.category_id">
-          <option :value="0" disabled>選ぶ</option>
-          <option v-for="c in expenseCategories" :key="c.id" :value="c.id">{{ c.name }}</option>
-        </select>
-        <span v-if="ruleErrors.category_id" class="field-error">{{ ruleErrors.category_id }}</span>
-      </div>
-      <p v-if="ruleErrors.form" class="field-error" role="alert">{{ ruleErrors.form }}</p>
-      <div class="form-buttons">
-        <button type="button" class="danger" :disabled="sending" @click="removeRule">削除</button>
-        <button type="submit" class="primary" :disabled="sending">保存</button>
-      </div>
-    </form>
-  </BaseDialog>
+    <BaseDialog v-if="ruleDialog !== null" title="振り分けルールを直す" @close="ruleDialog = null">
+      <form novalidate @submit.prevent="saveRule" @keydown.enter="preventImeEnter">
+        <div class="field">
+          <label for="rule-keyword">キーワード（支出先にこの文字が含まれていたら）</label>
+          <NInput
+            v-model:value="ruleForm.keyword"
+            size="large"
+            :status="ruleErrors.keyword ? 'error' : undefined"
+            :input-props="{ id: 'rule-keyword' }"
+          />
+          <span class="sub-text"
+            >短くすると、同じ会社のどのお店にも効きます（例：「〇〇スーパー
+            駅前店」→「〇〇スーパー」）。</span
+          >
+          <span v-if="ruleErrors.keyword" class="field-error">{{ ruleErrors.keyword }}</span>
+        </div>
+        <div class="field">
+          <span id="rule-category-label" class="field-label">振り分ける費目</span>
+          <NSelect
+            :value="ruleForm.category_id || null"
+            :options="expenseCategoryOptions"
+            size="large"
+            placeholder="選ぶ"
+            :status="ruleErrors.category_id ? 'error' : undefined"
+            aria-labelledby="rule-category-label"
+            @update:value="(v: number | null) => (ruleForm.category_id = v ?? 0)"
+          />
+          <span v-if="ruleErrors.category_id" class="field-error">{{
+            ruleErrors.category_id
+          }}</span>
+        </div>
+        <NAlert v-if="ruleErrors.form" type="error" role="alert">{{ ruleErrors.form }}</NAlert>
+        <div class="form-buttons">
+          <NButton type="error" secondary size="large" :disabled="sending" @click="removeRule">
+            削除
+          </NButton>
+          <NButton
+            type="primary"
+            size="large"
+            attr-type="submit"
+            class="save-button"
+            :loading="sending"
+            :disabled="sending"
+          >
+            保存
+          </NButton>
+        </div>
+      </form>
+    </BaseDialog>
+  </div>
 </template>
 
 <style scoped>
+/* ---- 中のタブ（PillTabs と同じ形で、少し小さく） ---- */
 .sub-tabs {
   display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-bottom: 16px;
+  gap: 4px;
+  margin: 0 0 16px;
+  padding: 3px;
+  border-radius: 10px;
+  background: #eef1f5;
 }
 
 .sub-tab {
-  border-radius: 999px;
+  flex: 1;
+  min-height: 44px;
+  padding: 0 10px;
+  border: none;
+  border-radius: 8px;
+  background: none;
+  color: var(--color-sub);
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition:
+    background 0.15s,
+    color 0.15s;
+}
+
+.sub-tab:hover {
+  color: var(--color-text);
 }
 
 .sub-tab.active {
-  border-color: var(--color-primary);
-  background: var(--color-primary-light);
+  background: #fff;
   color: var(--color-primary);
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.08);
+}
+
+@media (min-width: 768px) {
+  .sub-tabs {
+    display: inline-flex;
+  }
+
+  .sub-tab {
+    flex: 0 0 auto;
+    padding: 0 20px;
+  }
+}
+
+.loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 32px;
+  color: var(--color-sub);
+}
+
+/* ---- 並べ方 ---- */
+.option-grid {
+  display: grid;
+  gap: 16px;
+}
+
+@media (min-width: 1024px) {
+  .option-grid {
+    grid-template-columns: 1fr 1fr;
+    align-items: start;
+  }
+
+  /* 1つだけのカードは、横に広がりすぎないようにする */
+  .narrow {
+    max-width: 640px;
+  }
+}
+
+/* ---- カード（ホームと同じ見た目） ---- */
+.tile {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 20px;
+  border: 1px solid #e6eaf0;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow:
+    0 1px 2px rgba(16, 24, 40, 0.04),
+    0 4px 12px rgba(16, 24, 40, 0.06);
+}
+
+.tile-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.tile-title {
+  margin: 0;
+  font-size: 16px;
   font-weight: 700;
 }
 
-.section {
-  margin-bottom: 20px;
+.chip {
+  margin-left: auto;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: #f1f4f8;
+  color: var(--color-sub);
+  font-size: 12px;
+  white-space: nowrap;
 }
 
-.section-title {
-  margin: 0 0 8px;
-  font-size: 16px;
+.icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+}
+
+.icon-blue {
+  background: var(--color-primary-light);
+  color: var(--color-primary);
+}
+
+.icon-green {
+  background: #e7f5ec;
+  color: #1e8e3e;
+}
+
+.icon-red {
+  background: #fdecec;
+  color: #c62828;
+}
+
+.note {
+  margin: 0 0 12px;
+}
+
+.empty {
+  padding: 12px 0;
+}
+
+.hint {
+  margin: 12px 4px 0;
+  color: var(--color-sub);
+  font-size: 13px;
+}
+
+/* ---- 行 ---- */
+.option-list {
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+  border: 1px solid #e6eaf0;
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.option-row,
+.option-list > li {
+  border-bottom: 1px solid #eef1f5;
+}
+
+.option-row:last-child,
+.option-list > li:last-child {
+  border-bottom: none;
 }
 
 .option-row {
@@ -432,42 +679,63 @@ async function removeRule(): Promise<void> {
   justify-content: space-between;
   gap: 8px;
   min-height: 56px;
-  padding: 4px 8px 4px 16px;
-  border-bottom: 1px solid var(--color-border);
+  padding: 4px 6px 4px 16px;
 }
 
-.option-row:last-child {
-  border-bottom: none;
+.option-row:hover {
+  background: #f8fafc;
 }
 
 .option-name {
   min-width: 0;
+  font-weight: 600;
   overflow-wrap: anywhere;
 }
 
 .option-buttons {
   display: flex;
   flex-shrink: 0;
-  gap: 4px;
+  gap: 2px;
 }
 
-.option-buttons button {
-  width: 44px;
-  padding: 0;
+.rule-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 56px;
+  padding: 8px 12px 8px 16px;
+  border: none;
+  border-radius: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
 }
 
-.option-buttons button:disabled {
-  color: var(--color-border);
-  cursor: default;
+.rule-row:hover {
+  background: #f8fafc;
 }
 
-.danger-outline {
-  border-color: var(--color-danger);
-  color: var(--color-danger);
+.rule-keyword {
+  min-width: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.rule-arrow {
+  color: var(--color-sub);
+}
+
+.chevron {
+  margin-left: auto;
+  color: #a8b3c0;
 }
 
 .add-row {
-  margin-top: 8px;
-  border-style: dashed;
+  align-self: flex-start;
+}
+
+.save-button {
+  min-width: 120px;
 }
 </style>
