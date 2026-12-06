@@ -5,10 +5,21 @@
 // 保存すると、サーバーが固定費も合わせる（口座から払う加入中の保険：D-4 3-10）
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { NAlert, NButton, NEmpty, NSpin, NTag } from 'naive-ui'
+import {
+  NAlert,
+  NButton,
+  NDatePicker,
+  NEmpty,
+  NInput,
+  NRadioButton,
+  NRadioGroup,
+  NSelect,
+  NSpin,
+  NSwitch,
+  NTag,
+} from 'naive-ui'
 import AppIcon from '@/components/AppIcon.vue'
 import HelpButton from '@/components/HelpButton.vue'
-import { vHalfWidthNumber } from '@/components/halfWidthNumber'
 import { confirmDialog } from '@/components/useConfirm'
 import { showToast } from '@/components/useToast'
 import { ApiError, asApiError } from '@/api/client'
@@ -28,7 +39,7 @@ import { fetchAccounts, fetchCards, fetchInsuranceTypes, fetchMembers } from '@/
 import type { Account, Card, InsuranceCoverage, InsuranceType, Member } from '@/types/models'
 import { formatDate, formatYen } from '@/utils/format'
 import { preventImeEnter } from '@/utils/ime'
-import { parseInteger } from '@/utils/number'
+import { parseInteger, toHalfWidthNumber } from '@/utils/number'
 
 const route = useRoute()
 const router = useRouter()
@@ -263,6 +274,34 @@ const cardOptions = computed(() => {
   return options
 })
 
+// 選択欄（NSelect）の選択肢。支払いは「口座」「カード」のまとまりに分けて出す
+// まだ選んでいない（0 や ''）ときは、画面で `|| null` を付けて渡し「選ぶ」の案内を出す
+const typeSelectOptions = computed(() =>
+  typeOptions.value.map((t) => ({ label: t.name, value: t.id })),
+)
+const paymentSelectOptions = computed(() => [
+  {
+    type: 'group',
+    label: '口座（固定費にも自動で登録されます）',
+    key: 'account',
+    children: accountOptions.value.map((a) => ({ label: a.label, value: `account:${a.id}` })),
+  },
+  {
+    type: 'group',
+    label: 'カード（CSV の取り込みで記録されます）',
+    key: 'card',
+    children: cardOptions.value.map((c) => ({ label: c.label, value: `card:${c.id}` })),
+  },
+])
+
+/** 数字の欄から離れたときに、全角の数字を半角に書き換える（入力中は日本語入力の変換を邪魔しないよう書き換えない） */
+function toHalfWidth<K extends string>(target: Record<K, string>, key: K): void {
+  target[key] = toHalfWidthNumber(target[key])
+}
+
+// 間違いがある欄は、枠を赤くする
+const statusOf = (key: string) => (errors.value[key] ? 'error' : undefined)
+
 function startEdit(): void {
   loadForm()
   editing.value = true
@@ -361,7 +400,7 @@ async function remove(): Promise<void> {
   const ins = insurance.value
   if (!ins) return
   const ok = await confirmDialog(
-    `「${ins.product_name}」を消しますか？\n保障内容と PDF も一緒に消えます。解約・満期のときは、消さずに「加入中」のチェックを外してください。`,
+    `「${ins.product_name}」を消しますか？\n保障内容と PDF も一緒に消えます。解約・満期のときは、消さずに「加入中」をオフにしてください。`,
     { okLabel: '消す', danger: true },
   )
   if (!ok) return
@@ -601,216 +640,361 @@ async function remove(): Promise<void> {
   </div>
 
   <!-- 登録・編集の入力欄 -->
-  <form v-else class="card" novalidate @submit.prevent="save" @keydown.enter="preventImeEnter">
-    <h2 class="detail-title">{{ isNew ? '保険を登録' : '保険を編集' }}</h2>
+  <form v-else class="edit-form" novalidate @submit.prevent="save" @keydown.enter="preventImeEnter">
+    <header class="detail-head">
+      <span class="head-icon" aria-hidden="true"><AppIcon name="edit" :size="24" /></span>
+      <div class="head-text">
+        <h2 class="head-title">{{ isNew ? '保険を登録' : '保険を編集' }}</h2>
+      </div>
+    </header>
 
-    <div class="field">
-      <label for="ins-type">種類</label>
-      <select id="ins-type" v-model.number="form.insurance_type_id">
-        <option :value="0" disabled>選ぶ</option>
-        <option v-for="t in typeOptions" :key="t.id" :value="t.id">{{ t.name }}</option>
-      </select>
-      <span v-if="errors.type" class="field-error">{{ errors.type }}</span>
-    </div>
-
-    <div class="field">
-      <label for="ins-company">保険会社</label>
-      <input id="ins-company" v-model="form.company" type="text" />
-      <span v-if="errors.company" class="field-error">{{ errors.company }}</span>
-    </div>
-
-    <div class="field">
-      <label for="ins-product">商品名</label>
-      <input id="ins-product" v-model="form.product_name" type="text" />
-      <span v-if="errors.product" class="field-error">{{ errors.product }}</span>
-    </div>
-
-    <div class="field">
-      <span class="field-label"
-        ><label for="ins-contractor">契約者</label><HelpButton term="contractor"
-      /></span>
-      <select id="ins-contractor" v-model.number="form.contractor_member_id">
-        <option :value="0" disabled>選ぶ</option>
-        <option v-for="m in members" :key="m.id" :value="m.id">{{ m.name }}</option>
-      </select>
-      <span v-if="errors.contractor" class="field-error">{{ errors.contractor }}</span>
-    </div>
-
-    <div class="field">
-      <span class="field-label"
-        ><label for="ins-insured">被保険者</label><HelpButton term="insured"
-      /></span>
-      <input id="ins-insured" v-model="form.insured_name" type="text" placeholder="例：長男" />
-      <span v-if="errors.insured" class="field-error">{{ errors.insured }}</span>
-    </div>
-
-    <div class="field">
-      <span class="field-label"
-        ><label for="ins-beneficiary">受取人</label><HelpButton term="beneficiary"
-      /></span>
-      <input id="ins-beneficiary" v-model="form.beneficiary_name" type="text" />
-    </div>
-
-    <div class="field">
-      <label for="ins-purpose">加入目的</label>
-      <textarea id="ins-purpose" v-model="form.purpose" rows="3" />
-      <span v-if="errors.purpose" class="field-error">{{ errors.purpose }}</span>
-    </div>
-
-    <div class="field">
-      <span class="field-label">保障内容</span>
-      <div v-for="(c, i) in form.coverages" :key="i" class="coverage-row">
-        <input
-          v-model="c.name"
-          type="text"
-          placeholder="保障の名前（例：入院給付金）"
-          :aria-label="`保障${i + 1}の名前`"
-        />
-        <div class="coverage-sub">
-          <input
-            v-model="c.amountText"
-            v-half-width-number
-            type="text"
-            inputmode="numeric"
-            placeholder="金額（円）"
-            :aria-label="`保障${i + 1}の金額`"
+    <div class="form-grid">
+      <!-- 基本 -->
+      <section class="tile" aria-labelledby="f-basic">
+        <header class="tile-head">
+          <span class="icon icon-blue" aria-hidden="true"><AppIcon name="shield" /></span>
+          <h3 id="f-basic" class="tile-title">基本</h3>
+        </header>
+        <div class="field">
+          <span id="ins-type-label" class="field-label">種類</span>
+          <NSelect
+            :value="form.insurance_type_id || null"
+            :options="typeSelectOptions"
+            size="large"
+            placeholder="選ぶ"
+            :status="statusOf('type')"
+            aria-labelledby="ins-type-label"
+            @update:value="(v: number | null) => (form.insurance_type_id = v ?? 0)"
           />
-          <input
-            v-model="c.unit"
-            type="text"
-            placeholder="単位（例：1日あたり）"
-            :aria-label="`保障${i + 1}の単位`"
+          <span v-if="errors.type" class="field-error">{{ errors.type }}</span>
+        </div>
+        <div class="field">
+          <label for="ins-company">保険会社</label>
+          <NInput
+            v-model:value="form.company"
+            size="large"
+            :status="statusOf('company')"
+            :input-props="{ id: 'ins-company' }"
           />
-          <input
-            v-model="c.note"
-            type="text"
-            placeholder="補足（例：60日まで）"
-            :aria-label="`保障${i + 1}の補足`"
+          <span v-if="errors.company" class="field-error">{{ errors.company }}</span>
+        </div>
+        <div class="field">
+          <label for="ins-product">商品名</label>
+          <NInput
+            v-model:value="form.product_name"
+            size="large"
+            :status="statusOf('product')"
+            :input-props="{ id: 'ins-product' }"
           />
-          <button
-            type="button"
-            class="icon-button"
-            :aria-label="`保障${i + 1}を外す`"
-            @click="form.coverages.splice(i, 1)"
+          <span v-if="errors.product" class="field-error">{{ errors.product }}</span>
+        </div>
+      </section>
+
+      <!-- 契約の人 -->
+      <section class="tile" aria-labelledby="f-people">
+        <header class="tile-head">
+          <span class="icon icon-blue" aria-hidden="true"><AppIcon name="home" /></span>
+          <h3 id="f-people" class="tile-title">契約の人</h3>
+        </header>
+        <div class="field">
+          <span class="field-label"
+            ><span id="ins-contractor-label">契約者</span><HelpButton term="contractor"
+          /></span>
+          <NRadioGroup
+            :value="form.contractor_member_id || null"
+            size="large"
+            class="wide-radio"
+            aria-labelledby="ins-contractor-label"
+            @update:value="(v: number) => (form.contractor_member_id = v)"
           >
-            ✕
-          </button>
+            <NRadioButton v-for="m in members" :key="m.id" :value="m.id">{{ m.name }}</NRadioButton>
+          </NRadioGroup>
+          <span v-if="errors.contractor" class="field-error">{{ errors.contractor }}</span>
         </div>
-      </div>
-      <button type="button" class="add-row" @click="addCoverage">＋ 保障を追加</button>
-      <span v-if="errors.coverages" class="field-error">{{ errors.coverages }}</span>
-    </div>
-
-    <div class="field">
-      <span class="field-label"
-        ><label for="ins-period">保障期間</label><HelpButton term="coverage_period"
-      /></span>
-      <input
-        id="ins-period"
-        v-model="form.coverage_period"
-        type="text"
-        placeholder="例：終身、65歳まで、10年"
-      />
-    </div>
-
-    <div class="field">
-      <label for="ins-start">契約日</label>
-      <input id="ins-start" v-model="form.start_date" type="date" />
-      <span v-if="errors.start" class="field-error">{{ errors.start }}</span>
-    </div>
-
-    <div class="field">
-      <span class="field-label"
-        ><label for="ins-renewal">次の更新日（更新がある保険だけ）</label
-        ><HelpButton term="renewal_date"
-      /></span>
-      <input id="ins-renewal" v-model="form.renewal_date" type="date" />
-    </div>
-
-    <div class="field">
-      <span class="field-label"
-        ><label for="ins-maturity">満期日（満期がある保険だけ）</label
-        ><HelpButton term="maturity_date"
-      /></span>
-      <input id="ins-maturity" v-model="form.maturity_date" type="date" />
-    </div>
-
-    <div class="field">
-      <label for="ins-premium">保険料（1回に払う金額）</label>
-      <div class="inline">
-        <input
-          id="ins-premium"
-          v-model="form.premiumText"
-          v-half-width-number
-          type="text"
-          inputmode="numeric"
-        />
-        <span>円</span>
-        <select v-model.number="form.premium_cycle_months" aria-label="払い込みの周期">
-          <option :value="1">毎月</option>
-          <option :value="12">毎年</option>
-          <option :value="0">一括払い済み</option>
-        </select>
-      </div>
-      <span v-if="errors.premium" class="field-error">{{ errors.premium }}</span>
-    </div>
-
-    <template v-if="!isLumpSum">
-      <div class="field">
-        <label for="ins-payment">支払い</label>
-        <select id="ins-payment" v-model="form.payment">
-          <option value="" disabled>口座・カードから選ぶ</option>
-          <optgroup label="口座（固定費にも自動で登録されます）">
-            <option v-for="a in accountOptions" :key="a.id" :value="`account:${a.id}`">
-              {{ a.label }}
-            </option>
-          </optgroup>
-          <optgroup label="カード（CSV の取り込みで記録されます）">
-            <option v-for="c in cardOptions" :key="c.id" :value="`card:${c.id}`">
-              {{ c.label }}
-            </option>
-          </optgroup>
-        </select>
-        <span v-if="errors.payment" class="field-error">{{ errors.payment }}</span>
-      </div>
-
-      <div v-if="isAccount" class="field">
-        <label for="ins-payday">引き落とし日</label>
-        <div class="inline">
-          <input
-            id="ins-payday"
-            v-model="form.payDayText"
-            v-half-width-number
-            type="text"
-            inputmode="numeric"
-            class="short"
+        <div class="field">
+          <span class="field-label"
+            ><label for="ins-insured">被保険者</label><HelpButton term="insured"
+          /></span>
+          <NInput
+            v-model:value="form.insured_name"
+            size="large"
+            placeholder="例：長男"
+            :status="statusOf('insured')"
+            :input-props="{ id: 'ins-insured' }"
           />
-          <span>日</span>
+          <span v-if="errors.insured" class="field-error">{{ errors.insured }}</span>
         </div>
-        <span class="sub-text">この日に、固定費として収支に自動で記録されます。</span>
-        <span v-if="errors.payDay" class="field-error">{{ errors.payDay }}</span>
-      </div>
-    </template>
+        <div class="field">
+          <span class="field-label"
+            ><label for="ins-beneficiary">受取人</label><HelpButton term="beneficiary"
+          /></span>
+          <NInput
+            v-model:value="form.beneficiary_name"
+            size="large"
+            :input-props="{ id: 'ins-beneficiary' }"
+          />
+        </div>
+      </section>
 
-    <div class="field">
-      <label for="ins-memo">メモ</label>
-      <textarea id="ins-memo" v-model="form.memo" rows="2" />
+      <!-- 加入目的・保障 -->
+      <section class="tile wide" aria-labelledby="f-coverage">
+        <header class="tile-head">
+          <span class="icon icon-green" aria-hidden="true"><AppIcon name="check" /></span>
+          <h3 id="f-coverage" class="tile-title">加入目的・保障</h3>
+        </header>
+        <div class="field">
+          <label for="ins-purpose">加入目的</label>
+          <NInput
+            v-model:value="form.purpose"
+            type="textarea"
+            :autosize="{ minRows: 3 }"
+            :status="statusOf('purpose')"
+            :input-props="{ id: 'ins-purpose' }"
+          />
+          <span v-if="errors.purpose" class="field-error">{{ errors.purpose }}</span>
+        </div>
+
+        <div class="field">
+          <span class="field-label">保障内容</span>
+          <div v-for="(c, i) in form.coverages" :key="i" class="coverage-row">
+            <div class="coverage-top">
+              <NInput
+                v-model:value="c.name"
+                size="large"
+                placeholder="保障の名前（例：入院給付金）"
+                :input-props="{ 'aria-label': `保障${i + 1}の名前` }"
+              />
+              <NButton
+                quaternary
+                circle
+                size="large"
+                :aria-label="`保障${i + 1}を外す`"
+                @click="form.coverages.splice(i, 1)"
+              >
+                <template #icon><AppIcon name="close" /></template>
+              </NButton>
+            </div>
+            <div class="coverage-sub">
+              <NInput
+                v-model:value="c.amountText"
+                class="number-input"
+                placeholder="金額"
+                :input-props="{ inputmode: 'numeric', 'aria-label': `保障${i + 1}の金額` }"
+                @blur="toHalfWidth(c, 'amountText')"
+              >
+                <template #suffix>円</template>
+              </NInput>
+              <NInput
+                v-model:value="c.unit"
+                placeholder="単位（例：1日あたり）"
+                :input-props="{ 'aria-label': `保障${i + 1}の単位` }"
+              />
+              <NInput
+                v-model:value="c.note"
+                placeholder="補足（例：60日まで）"
+                :input-props="{ 'aria-label': `保障${i + 1}の補足` }"
+              />
+            </div>
+          </div>
+          <NButton dashed size="large" class="add-row" @click="addCoverage">
+            <template #icon><AppIcon name="plus" /></template>
+            保障を追加
+          </NButton>
+          <span v-if="errors.coverages" class="field-error">{{ errors.coverages }}</span>
+        </div>
+
+        <div class="field">
+          <span class="field-label"
+            ><label for="ins-period">保障期間</label><HelpButton term="coverage_period"
+          /></span>
+          <NInput
+            v-model:value="form.coverage_period"
+            size="large"
+            placeholder="例：終身、65歳まで、10年"
+            :input-props="{ id: 'ins-period' }"
+          />
+        </div>
+      </section>
+
+      <!-- 日付 -->
+      <section class="tile" aria-labelledby="f-dates">
+        <header class="tile-head">
+          <span class="icon icon-red" aria-hidden="true"><AppIcon name="calendar" /></span>
+          <h3 id="f-dates" class="tile-title">日付</h3>
+        </header>
+        <div class="field">
+          <label for="ins-start">契約日</label>
+          <NDatePicker
+            :formatted-value="form.start_date || null"
+            type="date"
+            value-format="yyyy-MM-dd"
+            format="yyyy/MM/dd"
+            size="large"
+            input-readonly
+            placeholder="選ぶ"
+            :status="statusOf('start')"
+            :input-props="{ id: 'ins-start' }"
+            @update:formatted-value="(v: string | null) => (form.start_date = v ?? '')"
+          />
+          <span v-if="errors.start" class="field-error">{{ errors.start }}</span>
+        </div>
+        <div class="field">
+          <span class="field-label"
+            ><label for="ins-renewal">次の更新日（更新がある保険だけ）</label
+            ><HelpButton term="renewal_date"
+          /></span>
+          <NDatePicker
+            :formatted-value="form.renewal_date || null"
+            type="date"
+            value-format="yyyy-MM-dd"
+            format="yyyy/MM/dd"
+            size="large"
+            input-readonly
+            clearable
+            placeholder="なし"
+            :input-props="{ id: 'ins-renewal' }"
+            @update:formatted-value="(v: string | null) => (form.renewal_date = v ?? '')"
+          />
+        </div>
+        <div class="field">
+          <span class="field-label"
+            ><label for="ins-maturity">満期日（満期がある保険だけ）</label
+            ><HelpButton term="maturity_date"
+          /></span>
+          <NDatePicker
+            :formatted-value="form.maturity_date || null"
+            type="date"
+            value-format="yyyy-MM-dd"
+            format="yyyy/MM/dd"
+            size="large"
+            input-readonly
+            clearable
+            placeholder="なし"
+            :input-props="{ id: 'ins-maturity' }"
+            @update:formatted-value="(v: string | null) => (form.maturity_date = v ?? '')"
+          />
+        </div>
+      </section>
+
+      <!-- 保険料と支払い -->
+      <section class="tile" aria-labelledby="f-payment">
+        <header class="tile-head">
+          <span class="icon icon-orange" aria-hidden="true"><AppIcon name="wallet" /></span>
+          <h3 id="f-payment" class="tile-title">保険料と支払い</h3>
+        </header>
+        <div class="field">
+          <span class="field-label">払い込みの周期</span>
+          <NRadioGroup
+            v-model:value="form.premium_cycle_months"
+            size="large"
+            class="wide-radio"
+            aria-label="払い込みの周期"
+          >
+            <NRadioButton :value="1">毎月</NRadioButton>
+            <NRadioButton :value="12">毎年</NRadioButton>
+            <NRadioButton :value="0">一括払い済み</NRadioButton>
+          </NRadioGroup>
+        </div>
+        <div class="field">
+          <label for="ins-premium">保険料（1回に払う金額）</label>
+          <NInput
+            v-model:value="form.premiumText"
+            size="large"
+            class="number-input amount-input"
+            :status="statusOf('premium')"
+            :input-props="{ id: 'ins-premium', inputmode: 'numeric' }"
+            @blur="toHalfWidth(form, 'premiumText')"
+          >
+            <template #suffix>円</template>
+          </NInput>
+          <span v-if="errors.premium" class="field-error">{{ errors.premium }}</span>
+        </div>
+
+        <template v-if="!isLumpSum">
+          <div class="field">
+            <span id="ins-payment-label" class="field-label">支払い</span>
+            <NSelect
+              :value="form.payment || null"
+              :options="paymentSelectOptions"
+              size="large"
+              placeholder="口座・カードから選ぶ"
+              :status="statusOf('payment')"
+              aria-labelledby="ins-payment-label"
+              @update:value="(v: string | null) => (form.payment = v ?? '')"
+            />
+            <span v-if="errors.payment" class="field-error">{{ errors.payment }}</span>
+          </div>
+
+          <div v-if="isAccount" class="field">
+            <label for="ins-payday">引き落とし日</label>
+            <div class="inline">
+              <NInput
+                v-model:value="form.payDayText"
+                size="large"
+                class="number-input short"
+                :status="statusOf('payDay')"
+                :input-props="{ id: 'ins-payday', inputmode: 'numeric' }"
+                @blur="toHalfWidth(form, 'payDayText')"
+              />
+              <span>日</span>
+            </div>
+            <span class="sub-text">この日に、固定費として収支に自動で記録されます。</span>
+            <span v-if="errors.payDay" class="field-error">{{ errors.payDay }}</span>
+          </div>
+        </template>
+      </section>
+
+      <!-- その他 -->
+      <section class="tile wide" aria-labelledby="f-other">
+        <header class="tile-head">
+          <span class="icon icon-gold" aria-hidden="true"><AppIcon name="book" /></span>
+          <h3 id="f-other" class="tile-title">その他</h3>
+        </header>
+        <div class="field">
+          <label for="ins-memo">メモ</label>
+          <NInput
+            v-model:value="form.memo"
+            type="textarea"
+            :autosize="{ minRows: 2 }"
+            :input-props="{ id: 'ins-memo' }"
+          />
+        </div>
+        <div class="switch-field">
+          <NSwitch v-model:value="form.is_active" aria-label="加入中" />
+          <span aria-hidden="true" @click="form.is_active = !form.is_active">
+            加入中（解約・満期を迎えたらオフにする）
+          </span>
+        </div>
+      </section>
     </div>
 
-    <label class="check">
-      <input v-model="form.is_active" type="checkbox" />
-      加入中（解約・満期を迎えたらチェックを外す）
-    </label>
-
-    <p v-if="errors.form" class="field-error" role="alert">{{ errors.form }}</p>
+    <NAlert v-if="errors.form" type="error" role="alert" class="form-error">{{
+      errors.form
+    }}</NAlert>
     <div class="form-buttons">
-      <button v-if="!isNew" type="button" class="danger" :disabled="sending" @click="remove">
+      <NButton
+        v-if="!isNew"
+        type="error"
+        secondary
+        size="large"
+        :disabled="sending"
+        @click="remove"
+      >
         削除
-      </button>
+      </NButton>
       <span v-else />
       <span class="right-buttons">
-        <button type="button" :disabled="sending" @click="cancelEdit">やめる</button>
-        <button type="submit" class="primary" :disabled="sending">保存</button>
+        <NButton size="large" :disabled="sending" @click="cancelEdit">やめる</NButton>
+        <NButton
+          type="primary"
+          size="large"
+          attr-type="submit"
+          class="save-button"
+          :loading="sending"
+          :disabled="sending"
+        >
+          保存
+        </NButton>
       </span>
     </div>
   </form>
@@ -1157,25 +1341,31 @@ async function remove(): Promise<void> {
   margin-top: 12px;
 }
 
-/* ======== 登録・編集の入力欄（手順4で作り替える） ======== */
-
+/* ======== 登録・編集の入力欄 ======== */
 .back-link {
   min-height: 44px;
   margin-bottom: 8px;
 }
 
-.detail-title {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  margin: 0 0 12px;
-  font-size: 20px;
+.edit-form {
+  font-variant-numeric: tabular-nums;
 }
 
-.icon-button {
-  width: 44px;
-  padding: 0;
+/* PC では、カードを2列に並べる（保障・その他は横いっぱい） */
+.form-grid {
+  display: grid;
+  gap: 16px;
+}
+
+@media (min-width: 1024px) {
+  .form-grid {
+    grid-template-columns: 1fr 1fr;
+    align-items: start;
+  }
+
+  .form-grid > .wide {
+    grid-column: 1 / -1;
+  }
 }
 
 .field-label {
@@ -1183,33 +1373,67 @@ async function remove(): Promise<void> {
   align-items: center;
 }
 
+.field:last-child {
+  margin-bottom: 0;
+}
+
+/* 並んだボタン（契約者・払い込みの周期）は、横いっぱいに広げる */
+.wide-radio {
+  display: flex;
+}
+
+.wide-radio :deep(.n-radio-button) {
+  flex: 1;
+  text-align: center;
+}
+
+.number-input :deep(input) {
+  text-align: right;
+}
+
+.amount-input :deep(input) {
+  font-weight: 700;
+}
+
+/* 保障内容の1行：名前と ✕、その下に金額・単位・補足 */
 .coverage-row {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 8px 0;
-  border-bottom: 1px dashed var(--color-border);
+  gap: 8px;
+  padding: 12px;
+  margin-bottom: 8px;
+  border-radius: 10px;
+  background: #f6f9fc;
+}
+
+.coverage-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .coverage-sub {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 6px;
+  gap: 8px;
 }
 
-.coverage-sub input {
-  min-width: 0;
+.coverage-sub > :first-child {
+  grid-column: 1 / -1;
 }
 
 @media (min-width: 768px) {
   .coverage-sub {
-    grid-template-columns: 1fr 1fr 1fr 44px;
+    grid-template-columns: 1fr 1fr 1fr;
+  }
+
+  .coverage-sub > :first-child {
+    grid-column: auto;
   }
 }
 
 .add-row {
   align-self: flex-start;
-  border-style: dashed;
 }
 
 .inline {
@@ -1218,29 +1442,35 @@ async function remove(): Promise<void> {
   gap: 8px;
 }
 
-.inline input {
-  min-width: 0;
-}
-
 .short {
-  width: 80px;
+  width: 96px;
 }
 
-.check {
+.switch-field {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   min-height: 44px;
+  cursor: pointer;
 }
 
-.check input {
-  width: 20px;
-  height: 20px;
-  min-height: auto;
+.form-error {
+  margin-top: 16px;
+}
+
+.form-buttons {
+  padding: 16px 20px;
+  border: 1px solid #e6eaf0;
+  border-radius: 14px;
+  background: #fff;
 }
 
 .right-buttons {
   display: flex;
   gap: 12px;
+}
+
+.save-button {
+  min-width: 120px;
 }
 </style>
