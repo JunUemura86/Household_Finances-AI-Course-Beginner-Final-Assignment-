@@ -46,8 +46,10 @@ a {
   color: var(--color-primary);
 }
 
-/* ボタンは指で押しやすい高さにする（NF-02） */
-button,
+/* ボタンは指で押しやすい高さにする（NF-02）
+   Naive UI の部品（名前が n- で始まる）には効かせない。Naive UI の見た目が崩れないようにするため（D-3 4）
+   :where() で囲み、強さ（優先順位）を元の button と同じにして、各画面の個別の指定が勝つようにする */
+button:where(:not([class^='n-']):not([class*=' n-'])),
 .button {
   min-height: 44px;
   padding: 0 16px;
@@ -76,7 +78,7 @@ button.danger {
   color: #fff;
 }
 
-button:focus-visible,
+button:where(:not([class^='n-']):not([class*=' n-'])):focus-visible,
 a:focus-visible {
   outline: 3px solid var(--color-primary-light);
   outline-offset: 2px;
@@ -102,10 +104,11 @@ a:focus-visible {
   font-size: 14px;
 }
 
-/* ---- 入力欄 ---- */
-input,
+/* ---- 入力欄 ----
+   ボタンと同じく、Naive UI の部品には効かせない */
+input:where(:not([class^='n-']):not([class*=' n-'])),
 select,
-textarea {
+textarea:where(:not([class^='n-']):not([class*=' n-'])) {
   min-height: 44px;
   padding: 8px 12px;
   border: 1px solid var(--color-border);
@@ -115,15 +118,15 @@ textarea {
   font: inherit;
 }
 
-input:disabled,
+input:where(:not([class^='n-']):not([class*=' n-'])):disabled,
 select:disabled {
   background: var(--color-bg);
   color: var(--color-sub);
 }
 
-input:focus,
+input:where(:not([class^='n-']):not([class*=' n-'])):focus,
 select:focus,
-textarea:focus {
+textarea:where(:not([class^='n-']):not([class*=' n-'])):focus {
   outline: 2px solid var(--color-primary);
   outline-offset: 0;
 }
