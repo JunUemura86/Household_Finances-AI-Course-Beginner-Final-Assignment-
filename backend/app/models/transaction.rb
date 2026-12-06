@@ -144,7 +144,10 @@ class Transaction < ApplicationRecord
 
   # 新しく選ぶ費目・口座・カードは、使用中のものだけ。
   # すでに付いている非表示のものは、直すときもそのまま残せる（過去の収支を直すたびに選び直しにならないように）
+  # 固定費から自動で記録する収支は除く（固定費を登録したときに使用中だったもので、利用者が改めて選んだものではないため）
   def selections_must_be_active
+    return if source_recurring?
+
     errors.add(:account, :inactive) if account && account_id_changed? && !account.is_active
     errors.add(:card, :inactive) if card && card_id_changed? && !card.is_active
     errors.add(:items, :inactive) if items.any? { |item| item.new_record? && item.category&.is_active == false }
