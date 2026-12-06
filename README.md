@@ -60,7 +60,7 @@
 | 動かし方 | Docker（Docker Compose） | － | 自宅の PC と AWS で同じように動かせる |
 | AWS の作り方 | Terraform | － | EC2・RDS をファイルに書いた内容で作り、まとめて消せる |
 
-このほか、グラフに Chart.js、画面の切り替えに Vue Router、書き方のチェックに ESLint・Prettier・RuboCop、テストに Minitest・Jest を使います。詳しくは [D-1 技術選定](docs/design/D1_tech_stack.md) を見てください。
+このほか、画面の部品と色の設定に Naive UI、グラフに Chart.js、画面の切り替えに Vue Router、書き方のチェックに ESLint・Prettier・RuboCop、テストに Minitest・Jest を使います。詳しくは [D-1 技術選定](docs/design/D1_tech_stack.md) を見てください。
 
 ## 全体の構成
 
@@ -295,6 +295,6 @@ Household_Finances/
 | 課題の要件 | このアプリでの対応 | 関係するドキュメント |
 |---|---|---|
 | シングルページアプリケーション（SPA）であること | Vue と Vue Router で作り、最初に1枚のページを読み込んだあとは、ページを読み直さずに画面を切り替える。データは API（JSON）でやり取りする | [D-1](docs/design/D1_tech_stack.md)、[D-4](docs/design/D4_api.md)、[D-7 1-4](docs/design/D7_structure_rules.md) |
-| 画面は TypeScript で作り、React・Vite・Tailwind を使わない | Vue 3 ＋ TypeScript、まとめる道具は webpack、見た目は自分で書いた CSS。入れた道具の中にも Vite・React・Tailwind が入っていないことを確かめている | [D-1](docs/design/D1_tech_stack.md)、[D-7 3-1](docs/design/D7_structure_rules.md) |
+| 画面は TypeScript で作り、React・Vite・Tailwind を使わない | Vue 3 ＋ TypeScript、まとめる道具は webpack、画面の部品は Naive UI（並べ方と細かい見た目は自分で書いた CSS）。入れた道具の中にも Vite・React・Tailwind が入っていないことを確かめている | [D-1](docs/design/D1_tech_stack.md)、[D-7 3-1](docs/design/D7_structure_rules.md) |
 | サーバーに Java・Spring Boot・Gradle・PostgreSQL を使わない | Ruby on Rails ＋ MySQL 8.4 | [D-1](docs/design/D1_tech_stack.md) |
 | AWS は EC2 と RDS だけを使う | Rails を EC2、データベースを RDS に置く。HTTPS は ACM ではなく、EC2 の中の nginx ＋ certbot で実現する。Terraform の記録も S3 ではなく自分の PC に置く | [D-9](docs/design/D9_aws.md) |
