@@ -49,6 +49,11 @@ const icons = {
   chevronLeft: [path('M15 6l-6 6 6 6')],
   chevronRight: [path('M9 6l6 6-6 6')],
   check: [path('M5 12l5 5 9-10')],
+  alert: [path('M12 4l9 16H3z'), path('M12 10v4M12 17.5v.01')],
+  question: [
+    circle(12, 12, 9),
+    path('M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .8-1 1.5v.4M12 17v.01'),
+  ],
 } satisfies Record<string, Shape[]>
 
 export type IconName = keyof typeof icons

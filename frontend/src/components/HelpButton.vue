@@ -152,7 +152,7 @@ onBeforeUnmount(close)
 
 .help-panel {
   position: fixed;
-  z-index: 200;
+  z-index: 3000; /* 入力の枠（Naive UI の NModal）の中で開いても、枠より前に出す */
   padding: 12px 16px;
   border: 1px solid var(--color-border);
   border-radius: var(--radius);

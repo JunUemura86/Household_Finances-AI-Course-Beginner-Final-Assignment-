@@ -1,63 +1,63 @@
 <script setup lang="ts">
-// 確認画面（D-3 3、NF-14）
-import { nextTick, ref, watch } from 'vue'
+// 確認画面（D-3 3、NF-14）。重ねる仕組みとボタンは Naive UI を使う（D-3 4）
+// 枠の外を押す・Esc を押すと「やめる」と同じ扱いにする
+// 開いたときは、うっかり消さないよう「やめる」にフォーカスを当てる（最初のボタンに自動で当たる）
+import { NButton, NModal } from 'naive-ui'
+import AppIcon from './AppIcon.vue'
 import { answerConfirm, confirmState } from './useConfirm'
 
-const cancelButton = ref<HTMLButtonElement | null>(null)
-
-// 開いたら「やめる」にフォーカスを当てる（うっかり消さないように）
-watch(
-  () => confirmState.open,
-  async (open) => {
-    if (open) {
-      await nextTick()
-      cancelButton.value?.focus()
-    }
-  },
-)
+function onUpdateShow(show: boolean): void {
+  if (!show) answerConfirm(false)
+}
 </script>
 
 <template>
-  <div
-    v-if="confirmState.open"
-    class="backdrop"
-    @click.self="answerConfirm(false)"
-    @keydown.esc="answerConfirm(false)"
-  >
+  <NModal :show="confirmState.open" @update:show="onUpdateShow">
     <div class="dialog" role="alertdialog" aria-modal="true" :aria-label="confirmState.message">
+      <span class="mark" :class="{ danger: confirmState.danger }" aria-hidden="true">
+        <AppIcon :name="confirmState.danger ? 'alert' : 'question'" :size="24" />
+      </span>
       <p class="message">{{ confirmState.message }}</p>
       <div class="buttons">
-        <button ref="cancelButton" type="button" @click="answerConfirm(false)">やめる</button>
-        <button
-          type="button"
-          :class="confirmState.danger ? 'danger' : 'primary'"
+        <NButton class="dialog-button" @click="answerConfirm(false)">やめる</NButton>
+        <NButton
+          class="dialog-button"
+          :type="confirmState.danger ? 'error' : 'primary'"
           @click="answerConfirm(true)"
         >
           {{ confirmState.okLabel }}
-        </button>
+        </NButton>
       </div>
     </div>
-  </div>
+  </NModal>
 </template>
 
 <style scoped>
-.backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 300;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 16px;
-  background: rgba(31, 41, 51, 0.45);
+.dialog {
+  width: min(400px, calc(100vw - 32px));
+  padding: 24px;
+  border-radius: 16px;
+  background: var(--color-surface);
+  box-shadow:
+    0 12px 32px rgba(16, 24, 40, 0.18),
+    0 2px 6px rgba(16, 24, 40, 0.08);
 }
 
-.dialog {
-  width: min(400px, 100%);
-  padding: 24px;
-  border-radius: var(--radius);
-  background: var(--color-surface);
-  box-shadow: var(--shadow);
+.mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  margin-bottom: 12px;
+  border-radius: 50%;
+  background: var(--color-primary-light);
+  color: var(--color-primary);
+}
+
+.mark.danger {
+  background: #fdecec;
+  color: var(--color-danger);
 }
 
 .message {
@@ -69,5 +69,11 @@ watch(
   display: flex;
   justify-content: flex-end;
   gap: 12px;
+}
+
+/* 指で押しやすい高さにする（NF-02） */
+.dialog-button {
+  height: 44px;
+  min-width: 96px;
 }
 </style>
