@@ -5,10 +5,23 @@
 // 入力の確かめはサーバーが行い、間違いは項目の横に出す（D-4 1-5）
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { NAlert, NButton, NEmpty, NProgress, NSpin, NTable, NTag } from 'naive-ui'
+import {
+  NAlert,
+  NButton,
+  NDatePicker,
+  NEmpty,
+  NInput,
+  NProgress,
+  NRadioButton,
+  NRadioGroup,
+  NSelect,
+  NSpin,
+  NSwitch,
+  NTable,
+  NTag,
+} from 'naive-ui'
 import AppIcon from '@/components/AppIcon.vue'
 import HelpButton from '@/components/HelpButton.vue'
-import { vHalfWidthNumber } from '@/components/halfWidthNumber'
 import { confirmDialog } from '@/components/useConfirm'
 import { showToast } from '@/components/useToast'
 import { asApiError } from '@/api/client'
@@ -197,6 +210,24 @@ const accountOptions = computed(() => {
   return options
 })
 
+// 選択欄（NSelect）の選択肢。まだ選んでいない（0）ときは、画面で `|| null` を付けて渡し「選ぶ」の案内を出す
+const accountSelectOptions = computed(() =>
+  accountOptions.value.map((a) => ({ label: a.label, value: a.id })),
+)
+const monthChoices = Array.from({ length: 12 }, (_, i) => ({ label: `${i + 1}月`, value: i + 1 }))
+const bonus1Options = [{ label: 'なし', value: 0 }, ...monthChoices]
+const bonus2Options = [{ label: '2回目なし', value: 0 }, ...monthChoices]
+
+type TextKey =
+  'payDayText' | 'principalText' | 'baseBalanceText' | 'baseBonusText' | 'firstRateText'
+/** 数字の欄から離れたときに、全角の数字を半角に書き換える（入力中は日本語入力の変換を邪魔しないよう書き換えない） */
+function toHalfWidth(key: TextKey): void {
+  form[key] = toHalfWidthNumber(form[key])
+}
+
+// 間違いがある欄は、枠を赤くする
+const statusOf = (key: string) => (errors.value[key] ? 'error' : undefined)
+
 function startEdit(): void {
   loadForm()
   editing.value = true
@@ -290,7 +321,7 @@ async function remove(): Promise<void> {
   const l = loan.value
   if (!l) return
   const ok = await confirmDialog(
-    `「${l.label}」を消しますか？\n金利・上書き・繰上返済の記録も一緒に消えます。完済したときは、消さずに「返済中」のチェックを外してください。`,
+    `「${l.label}」を消しますか？\n金利・上書き・繰上返済の記録も一緒に消えます。完済したときは、消さずに「返済中」をオフにしてください。`,
     { okLabel: '消す', danger: true },
   )
   if (!ok) return
@@ -632,205 +663,355 @@ async function remove(): Promise<void> {
   </div>
 
   <!-- 借入条件の登録・編集 -->
-  <form v-else class="card" novalidate @submit.prevent="save" @keydown.enter="preventImeEnter">
-    <h2 class="detail-title">{{ isNew ? 'ローンを登録' : '借入条件を編集' }}</h2>
-    <p class="sub-text">銀行の契約書と返済予定表を見ながら入れます。</p>
-
-    <div class="field">
-      <label for="ln-label">呼び名</label>
-      <input id="ln-label" v-model="form.label" type="text" placeholder="例：住宅ローン（夫）" />
-      <span v-if="errors.label" class="field-error">{{ errors.label }}</span>
-    </div>
-
-    <div class="field">
-      <label for="ln-type">ローンの種類</label>
-      <select id="ln-type" v-model="form.loan_type">
-        <option v-for="(label, key) in loanTypeLabels" :key="key" :value="key">{{ label }}</option>
-      </select>
-    </div>
-
-    <div class="field">
-      <label for="ln-lender">金融機関</label>
-      <input id="ln-lender" v-model="form.lender" type="text" />
-      <span v-if="errors.lender" class="field-error">{{ errors.lender }}</span>
-    </div>
-
-    <div class="field">
-      <label for="ln-member">名義人</label>
-      <select id="ln-member" v-model.number="form.member_id">
-        <option :value="0" disabled>選ぶ</option>
-        <option v-for="m in members" :key="m.id" :value="m.id">{{ m.name }}</option>
-      </select>
-      <span v-if="errors.member" class="field-error">{{ errors.member }}</span>
-    </div>
-
-    <div class="field">
-      <label for="ln-account">返済口座（固定費にも自動で登録されます）</label>
-      <select id="ln-account" v-model.number="form.account_id">
-        <option :value="0" disabled>選ぶ</option>
-        <option v-for="a in accountOptions" :key="a.id" :value="a.id">
-          {{ a.label }}
-        </option>
-      </select>
-      <span v-if="errors.account" class="field-error">{{ errors.account }}</span>
-    </div>
-
-    <div class="field">
-      <label for="ln-payday">返済日</label>
-      <div class="inline">
-        <input
-          id="ln-payday"
-          v-model="form.payDayText"
-          v-half-width-number
-          type="text"
-          inputmode="numeric"
-          class="short"
-        />
-        <span>日</span>
+  <form v-else class="edit-form" novalidate @submit.prevent="save" @keydown.enter="preventImeEnter">
+    <header class="detail-head">
+      <span class="head-icon" aria-hidden="true"><AppIcon name="edit" :size="24" /></span>
+      <div class="head-text">
+        <h2 class="head-title">{{ isNew ? 'ローンを登録' : '借入条件を編集' }}</h2>
+        <span class="head-sub">銀行の契約書と返済予定表を見ながら入れます。</span>
       </div>
-      <span v-if="errors.payDay" class="field-error">{{ errors.payDay }}</span>
-    </div>
+    </header>
 
-    <div class="field">
-      <label for="ln-principal">借入額（借りたときの金額）</label>
-      <div class="inline">
-        <input
-          id="ln-principal"
-          v-model="form.principalText"
-          v-half-width-number
-          type="text"
-          inputmode="numeric"
-        />
-        <span>円</span>
-      </div>
-      <span v-if="errors.principal" class="field-error">{{ errors.principal }}</span>
-    </div>
-
-    <div class="field">
-      <span class="field-label"
-        ><label for="ln-base">計算の起点の月</label><HelpButton term="base_month"
-      /></span>
-      <input id="ln-base" v-model="form.base_month" type="month" />
-      <span v-if="errors.base" class="field-error">{{ errors.base }}</span>
-    </div>
-
-    <div class="field">
-      <label for="ln-base-balance"
-        >その月の返済が終わったあとの残高（銀行の返済予定表の「残高」）</label
-      >
-      <div class="inline">
-        <input
-          id="ln-base-balance"
-          v-model="form.baseBalanceText"
-          v-half-width-number
-          type="text"
-          inputmode="numeric"
-        />
-        <span>円</span>
-      </div>
-      <span v-if="errors.baseBalance" class="field-error">{{ errors.baseBalance }}</span>
-    </div>
-
-    <div v-if="isNew" class="field">
-      <label for="ln-rate">その月の金利（年利 ％）</label>
-      <input
-        id="ln-rate"
-        v-model="form.firstRateText"
-        v-half-width-number
-        type="text"
-        inputmode="decimal"
-        placeholder="例：0.475"
-      />
-      <span v-if="errors.rate" class="field-error">{{ errors.rate }}</span>
-    </div>
-
-    <div class="field">
-      <label for="ln-final">最終返済月（もともとの完済予定の月）</label>
-      <input id="ln-final" v-model="form.final_month" type="month" />
-      <span v-if="errors.final" class="field-error">{{ errors.final }}</span>
-    </div>
-
-    <div class="field">
-      <span class="field-label">返済方法</span>
-      <label class="radio">
-        <input v-model="form.repayment_method" type="radio" value="equal_payment" />
-        元利均等<HelpButton term="equal_payment" />
-      </label>
-      <label class="radio">
-        <input v-model="form.repayment_method" type="radio" value="equal_principal" />
-        元金均等<HelpButton term="equal_principal" />
-      </label>
-    </div>
-
-    <div class="field">
-      <span class="field-label">金利のタイプ</span>
-      <label class="radio">
-        <input v-model="form.rate_type" type="radio" value="variable" />
-        変動<HelpButton term="variable_rate" />
-      </label>
-      <label class="radio">
-        <input v-model="form.rate_type" type="radio" value="fixed" />
-        固定<HelpButton term="fixed_rate" />
-      </label>
-    </div>
-
-    <template v-if="canUseFiveYearRule">
-      <label class="radio">
-        <input v-model="form.five_year_rule" type="checkbox" />
-        5年ルール<HelpButton term="five_year_rule" />・125%ルール<HelpButton term="rule_125" />あり
-      </label>
-      <div v-if="form.five_year_rule" class="field">
-        <label for="ln-review">次に返済額を見直す月（銀行の通知に書いてある月）</label>
-        <input id="ln-review" v-model="form.next_review_month" type="month" />
-        <span v-if="errors.review" class="field-error">{{ errors.review }}</span>
-      </div>
-    </template>
-
-    <div class="field">
-      <span class="field-label">ボーナス返済<HelpButton term="bonus_repayment" /></span>
-      <div class="inline">
-        <select v-model.number="form.bonus_month_1" aria-label="ボーナス返済月（1回目）">
-          <option :value="0">なし</option>
-          <option v-for="m in 12" :key="m" :value="m">{{ m }}月</option>
-        </select>
-        <select
-          v-if="hasBonus"
-          v-model.number="form.bonus_month_2"
-          aria-label="ボーナス返済月（2回目）"
-        >
-          <option :value="0">2回目なし</option>
-          <option v-for="m in 12" :key="m" :value="m">{{ m }}月</option>
-        </select>
-      </div>
-      <template v-if="hasBonus">
-        <label for="ln-bonus-balance" class="sub-label">起点の月の、ボーナス分の残高</label>
-        <div class="inline">
-          <input
-            id="ln-bonus-balance"
-            v-model="form.baseBonusText"
-            v-half-width-number
-            type="text"
-            inputmode="numeric"
+    <div class="form-grid">
+      <!-- 基本 -->
+      <section class="tile" aria-labelledby="f-basic">
+        <header class="tile-head">
+          <span class="icon icon-orange" aria-hidden="true"><AppIcon name="house" /></span>
+          <h3 id="f-basic" class="tile-title">基本</h3>
+        </header>
+        <div class="field">
+          <label for="ln-label">呼び名</label>
+          <NInput
+            v-model:value="form.label"
+            size="large"
+            placeholder="例：住宅ローン（夫）"
+            :status="statusOf('label')"
+            :input-props="{ id: 'ln-label' }"
           />
-          <span>円</span>
+          <span v-if="errors.label" class="field-error">{{ errors.label }}</span>
+        </div>
+        <div class="field">
+          <span class="field-label">ローンの種類</span>
+          <NRadioGroup
+            v-model:value="form.loan_type"
+            size="large"
+            class="wide-radio"
+            aria-label="ローンの種類"
+          >
+            <NRadioButton v-for="(label, key) in loanTypeLabels" :key="key" :value="key">{{
+              label
+            }}</NRadioButton>
+          </NRadioGroup>
+        </div>
+        <div class="field">
+          <label for="ln-lender">金融機関</label>
+          <NInput
+            v-model:value="form.lender"
+            size="large"
+            :status="statusOf('lender')"
+            :input-props="{ id: 'ln-lender' }"
+          />
+          <span v-if="errors.lender" class="field-error">{{ errors.lender }}</span>
+        </div>
+        <div class="field">
+          <span id="ln-member-label" class="field-label">名義人</span>
+          <NRadioGroup
+            :value="form.member_id || null"
+            size="large"
+            class="wide-radio"
+            aria-labelledby="ln-member-label"
+            @update:value="(v: number) => (form.member_id = v)"
+          >
+            <NRadioButton v-for="m in members" :key="m.id" :value="m.id">{{ m.name }}</NRadioButton>
+          </NRadioGroup>
+          <span v-if="errors.member" class="field-error">{{ errors.member }}</span>
+        </div>
+      </section>
+
+      <!-- 返済の口座 -->
+      <section class="tile" aria-labelledby="f-account">
+        <header class="tile-head">
+          <span class="icon icon-blue" aria-hidden="true"><AppIcon name="bank" /></span>
+          <h3 id="f-account" class="tile-title">返済の口座</h3>
+        </header>
+        <div class="field">
+          <span id="ln-account-label" class="field-label"
+            >返済口座（固定費にも自動で登録されます）</span
+          >
+          <NSelect
+            :value="form.account_id || null"
+            :options="accountSelectOptions"
+            size="large"
+            placeholder="選ぶ"
+            :status="statusOf('account')"
+            aria-labelledby="ln-account-label"
+            @update:value="(v: number | null) => (form.account_id = v ?? 0)"
+          />
+          <span v-if="errors.account" class="field-error">{{ errors.account }}</span>
+        </div>
+        <div class="field">
+          <label for="ln-payday">返済日</label>
+          <div class="inline">
+            <NInput
+              v-model:value="form.payDayText"
+              size="large"
+              class="number-input short"
+              :status="statusOf('payDay')"
+              :input-props="{ id: 'ln-payday', inputmode: 'numeric' }"
+              @blur="toHalfWidth('payDayText')"
+            />
+            <span>日</span>
+          </div>
+          <span v-if="errors.payDay" class="field-error">{{ errors.payDay }}</span>
+        </div>
+      </section>
+
+      <!-- 借入額と残高 -->
+      <section class="tile wide" aria-labelledby="f-balance">
+        <header class="tile-head">
+          <span class="icon icon-green" aria-hidden="true"><AppIcon name="wallet" /></span>
+          <h3 id="f-balance" class="tile-title">借入額と残高</h3>
+        </header>
+        <div class="two-columns">
+          <div class="field">
+            <label for="ln-principal">借入額（借りたときの金額）</label>
+            <NInput
+              v-model:value="form.principalText"
+              size="large"
+              class="number-input amount-input"
+              :status="statusOf('principal')"
+              :input-props="{ id: 'ln-principal', inputmode: 'numeric' }"
+              @blur="toHalfWidth('principalText')"
+            >
+              <template #suffix>円</template>
+            </NInput>
+            <span v-if="errors.principal" class="field-error">{{ errors.principal }}</span>
+          </div>
+          <div class="field">
+            <label for="ln-final">最終返済月（もともとの完済予定の月）</label>
+            <NDatePicker
+              :formatted-value="form.final_month || null"
+              type="month"
+              value-format="yyyy-MM"
+              format="yyyy年M月"
+              size="large"
+              input-readonly
+              placeholder="選ぶ"
+              :status="statusOf('final')"
+              :input-props="{ id: 'ln-final' }"
+              @update:formatted-value="(v: string | null) => (form.final_month = v ?? '')"
+            />
+            <span v-if="errors.final" class="field-error">{{ errors.final }}</span>
+          </div>
+          <div class="field">
+            <span class="field-label"
+              ><label for="ln-base">計算の起点の月</label><HelpButton term="base_month"
+            /></span>
+            <NDatePicker
+              :formatted-value="form.base_month || null"
+              type="month"
+              value-format="yyyy-MM"
+              format="yyyy年M月"
+              size="large"
+              input-readonly
+              placeholder="選ぶ"
+              :status="statusOf('base')"
+              :input-props="{ id: 'ln-base' }"
+              @update:formatted-value="(v: string | null) => (form.base_month = v ?? '')"
+            />
+            <span v-if="errors.base" class="field-error">{{ errors.base }}</span>
+          </div>
+          <div class="field">
+            <label for="ln-base-balance"
+              >その月の返済が終わったあとの残高（銀行の返済予定表の「残高」）</label
+            >
+            <NInput
+              v-model:value="form.baseBalanceText"
+              size="large"
+              class="number-input amount-input"
+              :status="statusOf('baseBalance')"
+              :input-props="{ id: 'ln-base-balance', inputmode: 'numeric' }"
+              @blur="toHalfWidth('baseBalanceText')"
+            >
+              <template #suffix>円</template>
+            </NInput>
+            <span v-if="errors.baseBalance" class="field-error">{{ errors.baseBalance }}</span>
+          </div>
+          <div v-if="isNew" class="field">
+            <label for="ln-rate">その月の金利（年利）</label>
+            <NInput
+              v-model:value="form.firstRateText"
+              size="large"
+              class="number-input"
+              placeholder="例：0.475"
+              :status="statusOf('rate')"
+              :input-props="{ id: 'ln-rate', inputmode: 'decimal' }"
+              @blur="toHalfWidth('firstRateText')"
+            >
+              <template #suffix>％</template>
+            </NInput>
+            <span v-if="errors.rate" class="field-error">{{ errors.rate }}</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- 返済方法と金利 -->
+      <section class="tile" aria-labelledby="f-method">
+        <header class="tile-head">
+          <span class="icon icon-blue" aria-hidden="true"><AppIcon name="chart" /></span>
+          <h3 id="f-method" class="tile-title">返済方法と金利</h3>
+        </header>
+        <div class="field">
+          <span class="field-label"
+            >返済方法（元利均等<HelpButton term="equal_payment" />・元金均等<HelpButton
+              term="equal_principal"
+            />）</span
+          >
+          <NRadioGroup
+            v-model:value="form.repayment_method"
+            size="large"
+            class="wide-radio"
+            aria-label="返済方法"
+          >
+            <NRadioButton value="equal_payment">元利均等</NRadioButton>
+            <NRadioButton value="equal_principal">元金均等</NRadioButton>
+          </NRadioGroup>
+        </div>
+        <div class="field">
+          <span class="field-label"
+            >金利のタイプ（変動<HelpButton term="variable_rate" />・固定<HelpButton
+              term="fixed_rate"
+            />）</span
+          >
+          <NRadioGroup
+            v-model:value="form.rate_type"
+            size="large"
+            class="wide-radio"
+            aria-label="金利のタイプ"
+          >
+            <NRadioButton value="variable">変動</NRadioButton>
+            <NRadioButton value="fixed">固定</NRadioButton>
+          </NRadioGroup>
+        </div>
+        <template v-if="canUseFiveYearRule">
+          <div class="switch-field">
+            <NSwitch v-model:value="form.five_year_rule" aria-label="5年ルール・125%ルールあり" />
+            <span class="switch-text"
+              ><span aria-hidden="true" @click="form.five_year_rule = !form.five_year_rule"
+                >5年ルール</span
+              ><HelpButton term="five_year_rule" /><span
+                aria-hidden="true"
+                @click="form.five_year_rule = !form.five_year_rule"
+                >・125%ルール</span
+              ><HelpButton term="rule_125" /><span
+                aria-hidden="true"
+                @click="form.five_year_rule = !form.five_year_rule"
+                >あり</span
+              ></span
+            >
+          </div>
+          <div v-if="form.five_year_rule" class="field">
+            <label for="ln-review">次に返済額を見直す月（銀行の通知に書いてある月）</label>
+            <NDatePicker
+              :formatted-value="form.next_review_month || null"
+              type="month"
+              value-format="yyyy-MM"
+              format="yyyy年M月"
+              size="large"
+              input-readonly
+              placeholder="選ぶ"
+              :status="statusOf('review')"
+              :input-props="{ id: 'ln-review' }"
+              @update:formatted-value="(v: string | null) => (form.next_review_month = v ?? '')"
+            />
+            <span v-if="errors.review" class="field-error">{{ errors.review }}</span>
+          </div>
+        </template>
+      </section>
+
+      <!-- ボーナス返済 -->
+      <section class="tile" aria-labelledby="f-bonus">
+        <header class="tile-head">
+          <span class="icon icon-gold" aria-hidden="true"><AppIcon name="calendar" /></span>
+          <h3 id="f-bonus" class="tile-title">ボーナス返済</h3>
+          <HelpButton term="bonus_repayment" />
+        </header>
+        <div class="two-columns">
+          <div class="field">
+            <span class="field-label">1回目の月</span>
+            <NSelect
+              v-model:value="form.bonus_month_1"
+              :options="bonus1Options"
+              size="large"
+              :status="statusOf('bonus')"
+              aria-label="ボーナス返済月（1回目）"
+            />
+          </div>
+          <div v-if="hasBonus" class="field">
+            <span class="field-label">2回目の月</span>
+            <NSelect
+              v-model:value="form.bonus_month_2"
+              :options="bonus2Options"
+              size="large"
+              :status="statusOf('bonus')"
+              aria-label="ボーナス返済月（2回目）"
+            />
+          </div>
+        </div>
+        <div v-if="hasBonus" class="field">
+          <label for="ln-bonus-balance">起点の月の、ボーナス分の残高</label>
+          <NInput
+            v-model:value="form.baseBonusText"
+            size="large"
+            class="number-input amount-input"
+            :status="statusOf('bonus')"
+            :input-props="{ id: 'ln-bonus-balance', inputmode: 'numeric' }"
+            @blur="toHalfWidth('baseBonusText')"
+          >
+            <template #suffix>円</template>
+          </NInput>
         </div>
         <span v-if="errors.bonus" class="field-error">{{ errors.bonus }}</span>
-      </template>
+      </section>
+
+      <!-- 返済中 -->
+      <section class="tile wide">
+        <div class="switch-field">
+          <NSwitch v-model:value="form.is_active" aria-label="返済中" />
+          <span aria-hidden="true" @click="form.is_active = !form.is_active">
+            返済中（完済したらオフにする）
+          </span>
+        </div>
+      </section>
     </div>
 
-    <label class="radio">
-      <input v-model="form.is_active" type="checkbox" /> 返済中（完済したらチェックを外す）
-    </label>
-
-    <p v-if="errors.form" class="field-error" role="alert">{{ errors.form }}</p>
+    <NAlert v-if="errors.form" type="error" role="alert" class="form-error">{{
+      errors.form
+    }}</NAlert>
     <div class="form-buttons">
-      <button v-if="!isNew" type="button" class="danger" :disabled="sending" @click="remove">
+      <NButton
+        v-if="!isNew"
+        type="error"
+        secondary
+        size="large"
+        :disabled="sending"
+        @click="remove"
+      >
         削除
-      </button>
+      </NButton>
       <span v-else />
       <span class="right-buttons">
-        <button type="button" :disabled="sending" @click="cancelEdit">やめる</button>
-        <button type="submit" class="primary" :disabled="sending">保存</button>
+        <NButton size="large" :disabled="sending" @click="cancelEdit">やめる</NButton>
+        <NButton
+          type="primary"
+          size="large"
+          attr-type="submit"
+          class="save-button"
+          :loading="sending"
+          :disabled="sending"
+        >
+          保存
+        </NButton>
       </span>
     </div>
   </form>
@@ -1276,24 +1457,71 @@ async function remove(): Promise<void> {
   font-size: 15px;
 }
 
-/* ======== 借入条件の登録・編集（手順3で作り替える） ======== */
-.detail-title {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  margin: 0 0 8px;
-  font-size: 20px;
+/* ======== 借入条件の登録・編集 ======== */
+.edit-form {
+  font-variant-numeric: tabular-nums;
+}
+
+.icon-gold {
+  background: #fdf6e0;
+  color: #b7870f;
+}
+
+/* PC では、カードを2列に並べる（借入額と残高・返済中は横いっぱい） */
+.form-grid {
+  display: grid;
+  gap: 16px;
+}
+
+@media (min-width: 1024px) {
+  .form-grid {
+    grid-template-columns: 1fr 1fr;
+    align-items: start;
+  }
+
+  .form-grid > .wide {
+    grid-column: 1 / -1;
+  }
+}
+
+.two-columns {
+  display: grid;
+  gap: 0 16px;
+}
+
+@media (min-width: 640px) {
+  .two-columns {
+    grid-template-columns: 1fr 1fr;
+    align-items: end;
+  }
 }
 
 .field-label {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
 }
 
-.sub-label {
-  margin-top: 8px;
-  font-size: 14px;
+.tile .field:last-child {
+  margin-bottom: 0;
+}
+
+/* 並んだボタンは、横いっぱいに広げる */
+.wide-radio {
+  display: flex;
+}
+
+.wide-radio :deep(.n-radio-button) {
+  flex: 1;
+  text-align: center;
+}
+
+.number-input :deep(input) {
+  text-align: right;
+}
+
+.amount-input :deep(input) {
+  font-weight: 700;
 }
 
 .inline {
@@ -1302,29 +1530,47 @@ async function remove(): Promise<void> {
   gap: 8px;
 }
 
-.inline input {
-  min-width: 0;
-}
-
 .short {
-  width: 80px;
+  width: 96px;
 }
 
-.radio {
+/* スイッチ。NSwitch は label で包んでも文字のクリックが効かないので、文字を押しても切り替える */
+.switch-field {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   min-height: 44px;
+  margin-bottom: 8px;
+  cursor: pointer;
 }
 
-.radio input {
-  width: 20px;
-  height: 20px;
-  min-height: auto;
+.tile.wide .switch-field {
+  margin-bottom: 0;
+}
+
+.switch-text {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.form-error {
+  margin-top: 16px;
+}
+
+.form-buttons {
+  padding: 16px 20px;
+  border: 1px solid #e6eaf0;
+  border-radius: 14px;
+  background: #fff;
 }
 
 .right-buttons {
   display: flex;
   gap: 12px;
+}
+
+.save-button {
+  min-width: 120px;
 }
 </style>
