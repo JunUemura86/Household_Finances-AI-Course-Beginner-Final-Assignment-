@@ -13,7 +13,8 @@ default: &default
   adapter: mysql2
   encoding: utf8mb4
   max_connections: <%= ENV.fetch("RAILS_MAX_THREADS") { 5 } %>
-  username: root
+  # 名前は .env の DB_USERNAME から読む。書いていなければ root（自宅）。AWS の RDS では admin（D-9 3-2）
+  username: <%= ENV.fetch("DB_USERNAME") { "root" } %>
   # パスワードは .env から読む（NF-07）。ファイルには書かない
   password: <%= ENV["DB_PASSWORD"] %>
   host: <%= ENV.fetch("DB_HOST") { "127.0.0.1" } %>
@@ -55,13 +56,8 @@ test:
 # Read https://guides.rubyonrails.org/configuring.html#configuring-a-database
 # for a full overview on how database connection configuration can be specified.
 #
+# 本番（AWS の RDS：D-9 3）。名前・パスワード・場所は自宅と同じく .env から読む
+# キャッシュ用の別のデータベースは使わない（config/environments/production.rb）
 production:
-  primary: &primary_production
-    <<: *default
-    database: household_finances_production
-    username: household_finances
-    password: <%= ENV["HOUSEHOLD_FINANCES_DATABASE_PASSWORD"] %>
-  cache:
-    <<: *primary_production
-    database: household_finances_production_cache
-    migrations_paths: db/cache_migrate
+  <<: *default
+  database: household_finances_production

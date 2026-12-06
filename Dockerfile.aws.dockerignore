@@ -1,0 +1,23 @@
+# AWS 用の箱（Dockerfile.aws）に入れないもの
+
+# 秘密の値・秘密の鍵
+**/.env*
+backend/config/master.key
+
+# 画面を作る道具の本体（箱の中で入れ直す）
+**/node_modules
+
+# 動かすたびにできるファイル・保険の PDF
+backend/log/*
+backend/tmp/*
+backend/storage/*
+
+# Mac で作った画面のファイル（箱の中で作り直す）
+backend/public/index.html
+backend/public/assets
+
+# 箱には要らないもの
+.git
+docs
+infra
+*.csv

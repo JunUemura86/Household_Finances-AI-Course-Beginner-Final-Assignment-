@@ -1,0 +1,39 @@
+# 証明書があるときの設定（D-9 2-2・2-4）
+# HTTPS の暗号化を nginx が受け持ち、届いた依頼を Rails（app の 3000 番）に渡す
+
+# HTTP（80）：証明書の取り直しと、HTTPS への切り替えだけに使う
+server {
+    listen 80;
+    server_name ${APP_DOMAIN};
+
+    location /.well-known/acme-challenge/ {
+        root /var/www/certbot;
+    }
+
+    location / {
+        return 301 https://$host$request_uri;
+    }
+}
+
+# HTTPS（443）
+server {
+    listen 443 ssl;
+    http2 on;
+    server_name ${APP_DOMAIN};
+
+    ssl_certificate     /etc/letsencrypt/live/${APP_DOMAIN}/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/${APP_DOMAIN}/privkey.pem;
+    ssl_protocols       TLSv1.2 TLSv1.3;
+
+    # 保険の PDF（10MB まで）と CSV を送れるよう、受け取る大きさの上限を少し大きめにする
+    client_max_body_size 12m;
+
+    location / {
+        proxy_pass http://app:3000;
+        # Rails が「このアプリの画面から来た依頼か」「HTTPS か」を確かめられるよう、もとの情報を渡す
+        proxy_set_header Host              $host;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header X-Real-IP         $remote_addr;
+    }
+}

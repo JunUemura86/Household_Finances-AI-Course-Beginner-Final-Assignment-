@@ -1,11 +1,11 @@
 # 家計簿 SPA（家計・保険・ローンの管理）
 
-夫婦の家計簿・加入中の保険・ローンの状況を、1つのアプリでまとめて確認できるシングルページアプリケーション（SPA）です。
-スクールの AI エンジニアコースの最終課題として作っています。
+夫婦の家計簿・加入中の保険・ローンの状況を、1つのアプリでまとめて確認できるシングルページアプリケーション（SPA）です。  
+スクールの AI エンジニアコース初級編の最終課題として作っています。
 
 - **利用者**：夫婦2人。PC とスマホのブラウザで使う
 - **使う場所**：ふだんは自宅の PC で動かし、家の Wi-Fi の中から使う。課題の確認のときだけ AWS に載せる
-- **今の状態**：完成して、自宅で使っています。AWS へのデプロイ（課題の確認用）はこれから（[進み具合](#進み具合)）
+- **今の状態**：完成して、自宅で使っています。課題の確認用に、AWS（EC2 ＋ RDS）へ HTTPS で載せられることも確かめました（[AWS に載せる](#aws-に載せる課題の確認のときだけ)）
 
 ## 操作動画
 
@@ -190,13 +190,14 @@ docker compose exec -e DEMO_DATA_OK=yes app bin/rails app:demo_data
 
 ## 設定ファイル（.env）
 
-パスワードなどの秘密の値は `.env` に書き、**リポジトリには入れません**。名前だけを書いた見本 [`.env.example`](.env.example) をコピーして使います。`SECRET_KEY_BASE`・`APP_HTTPS` は、AWS に載せるとき（段階14）に足します。
+パスワードなどの秘密の値は `.env` に書き、**リポジトリには入れません**。名前だけを書いた見本 [`.env.example`](.env.example) をコピーして使います。AWS に載せるときは、別の `.env` を作ります（[AWS に載せる](#aws-に載せる課題の確認のときだけ)）。
 
 | 名前 | 中身 |
 |---|---|
 | `APP_PASSWORD_HASH` | 家族共通のパスワードを、元に戻せない形にしたもの |
 | `SECRET_KEY_BASE` | ログインの Cookie を偽造されないようにするための鍵 |
-| `DB_HOST`・`DB_NAME`・`DB_USERNAME`・`DB_PASSWORD` | データベースの場所・名前・ユーザー・パスワード |
+| `DB_HOST`・`DB_USERNAME`・`DB_PASSWORD` | データベースの場所・ユーザー・パスワード（自宅では `DB_PASSWORD` だけ書く） |
+| `APP_DOMAIN` | アプリのアドレス（AWS のときだけ。例：`13-112-45-6.nip.io`） |
 | `GMAIL_ADDRESS`・`GMAIL_APP_PASSWORD` | お知らせメールを送る Gmail と、そのアプリパスワード |
 | `NOTIFY_TO` | お知らせメールの送り先（カンマで区切る） |
 | `BACKUP_DIR` | 毎日のバックアップの置き場所 |
@@ -258,6 +259,107 @@ NOTIFY_TO=（送り先1）,（送り先2）
 
 送り先をあとから足すときは、`NOTIFY_TO` にカンマで区切って足し、4・5 をもう一度行います。
 
+## AWS に載せる（課題の確認のときだけ）
+
+課題の確認のあいだだけ、AWS の EC2（Rails・nginx・certbot）と RDS（MySQL）にアプリを載せます。**本物の家計のデータは入れず、ダミーデータだけを使います。** 確認が終わったら消します。設計は [D-9 AWS デプロイ設計](docs/design/D9_aws.md) を見てください。
+
+### 費用の目安（東京リージョン）
+
+| 1時間 | 1か月（ずっと動かした場合） | 3日間 |
+|---|---|---|
+| 約0.058ドル（約9円） | 約6,600円 | 約650円 |
+
+EC2 t4g.small・RDS db.t4g.micro・公開用の IP アドレス・ディスク 20GB×2 の合計です（2026年12月、1ドル＝155円）。
+
+### 必要なもの
+
+- AWS のアカウントと、AWS CLI のログイン（`aws sts get-caller-identity` が通ること）
+- Terraform 1.10 以上
+
+### 1. AWS に作る（Terraform）
+
+```bash
+# EC2 に入るための、このアプリ専用の SSH の鍵を作る（最初の1回だけ）
+ssh-keygen -t ed25519 -f ~/.ssh/household_finances_ed25519 -N ""
+
+cd infra
+cp terraform.tfvars.example terraform.tfvars
+# terraform.tfvars に、家の IP アドレス（curl https://checkip.amazonaws.com）と
+# RDS のパスワード（openssl rand -hex 16）を書く。このファイルはリポジトリに入れない
+
+terraform init
+terraform plan -out=tfplan   # 作られるもの（EC2・RDS・セキュリティグループ2つ・キーペア）を確かめる
+terraform apply tfplan       # 実際に作る（5分ほど）。ここから料金がかかる
+terraform output             # EC2 の IP・アプリのアドレス・RDS の場所が表示される
+```
+
+### 2. AWS 用の .env を作る（自分の PC で）
+
+[`.env.example`](.env.example) の下半分を見ながら、`.env.aws` を作ります（リポジトリには入れない）。
+
+| 名前 | 書く値 |
+|---|---|
+| `DB_PASSWORD` | `terraform.tfvars` の `db_password` と同じ値 |
+| `DB_USERNAME` | `admin` |
+| `DB_HOST` | `terraform output` の `db_host` |
+| `APP_DOMAIN` | `terraform output` の `app_domain`（例：`54-248-26-101.nip.io`） |
+| `APP_PASSWORD_HASH` | **AWS 専用の**パスワードから作る（自宅とは別にする。先生などに伝えることがあるため） |
+| `SECRET_KEY_BASE` | `openssl rand -hex 64` で作った値 |
+
+`MAIL_ENABLED=false`（メールは送らずログに残す）・`APP_HTTPS=true`・バックアップしない、は `docker-compose.aws.yml` で決めてあります。
+
+### 3. EC2 に載せて起動する
+
+```bash
+# リポジトリを取ってきて、.env をコピーする
+ssh -i ~/.ssh/household_finances_ed25519 ec2-user@（EC2 の IP） \
+  'git clone https://github.com/JunUemura86/Household_Finances-AI-Course-Beginner-Final-Assignment-.git app'
+scp -i ~/.ssh/household_finances_ed25519 .env.aws "ec2-user@（EC2 の IP）:app/.env"
+
+# ここからは EC2 の中で
+ssh -i ~/.ssh/household_finances_ed25519 ec2-user@（EC2 の IP）
+cd app
+docker compose -f docker-compose.aws.yml up -d --build   # 箱を作って起動する（数分）
+```
+
+- 起動した時点では、証明書がまだないので nginx は HTTP だけで動きます（開くと「証明書をまだ取っていません」と出る）
+- 画面のファイルは、箱を作るときに中で作られます（EC2 に Node を入れる必要はない）
+
+### 4. 証明書を取って HTTPS にする
+
+```bash
+docker compose -f docker-compose.aws.yml run --rm -T --entrypoint certbot certbot \
+  certonly --webroot -w /var/www/certbot -d （APP_DOMAIN の値） \
+  --agree-tos --register-unsafely-without-email --non-interactive
+docker compose -f docker-compose.aws.yml restart nginx   # 証明書を見つけて HTTPS の設定に切り替わる
+```
+
+- 証明書は Let's Encrypt の無料のもの（期限90日）。そのあとは certbot が12時間ごとに確かめて自動で取り直し、nginx も12時間ごとに読み込み直します
+- 取り直しの練習は `… certbot renew --dry-run --no-random-sleep-on-renew --webroot -w /var/www/certbot`。`--no-random-sleep-on-renew` を付けないと、わざと最大8分ほど待ってから動きます
+- Mac から SSH ごしに1行で動かすときは、`docker compose run` に `-T` を付けます（付けないと、結果が返ってこなくなります）
+
+### 5. ダミーデータを入れて確かめる
+
+```bash
+docker compose -f docker-compose.aws.yml exec -e DEMO_DATA_OK=yes app bin/rails app:demo_data
+```
+
+`https://（APP_DOMAIN の値）` を PC とスマホで開き、AWS 専用のパスワードでログインして確かめます。
+
+### 6. 消す（確認が終わったら）
+
+```bash
+cd infra
+terraform destroy      # EC2・RDS などをまとめて消す（RDS の写しは残さない設定）
+terraform state list   # 何も表示されなければ、Terraform が作ったものは全部消えた
+# AWS 側にも残っていないかを確かめる（どれも空なら OK）
+aws ec2 describe-instances --filters Name=tag:Project,Values=household-finances Name=instance-state-name,Values=pending,running,stopping,stopped --query 'Reservations[].Instances[].InstanceId'
+aws rds describe-db-instances --query "DBInstances[?DBInstanceIdentifier=='household-finances-db'].DBInstanceIdentifier"
+aws rds describe-db-snapshots --query "DBSnapshots[?starts_with(DBInstanceIdentifier,'household-finances')].DBSnapshotIdentifier"
+```
+
+次の日に、AWS の請求の画面で料金が増えていないことも確かめます。
+
 ## フォルダ構成
 
 ```
@@ -286,8 +388,11 @@ Household_Finances/
 │   ├── config/           設定（住所の振り分けは routes.rb）
 │   ├── test/             テスト（Minitest）
 │   └── Dockerfile        Rails を動かす箱の作り方
-├── infra/              AWS に作るもの（Terraform）※これから作る（段階14）
-├── docker-compose.yml  Rails と MySQL をまとめて起動する設定
+├── infra/              AWS に作るもの（Terraform）
+├── nginx/              AWS のときだけ使う nginx の設定（HTTPS）
+├── docker-compose.yml  自宅用：Rails と MySQL をまとめて起動する設定
+├── docker-compose.aws.yml  AWS 用：Rails・nginx・certbot をまとめて起動する設定
+├── Dockerfile.aws      AWS 用の Rails の箱の作り方（画面のファイルも箱の中で作る）
 └── .env.example        秘密の値の名前だけを書いた見本
 ```
 
@@ -311,7 +416,7 @@ Household_Finances/
 | 画面の見た目の作り直し（Naive UI） | 完了 | #38〜#48 |
 | 画面のファイルの分割読み込み | 完了 | #50 |
 | README の作り直し（画面イメージ・操作動画） | 完了 | #52 |
-| AWS へのデプロイ | これから | － |
+| AWS へのデプロイ（段階14） | 完了（EC2 ＋ RDS に HTTPS で載せ、PC とスマホで確かめた） | #54 |
 
 ## ドキュメント
 

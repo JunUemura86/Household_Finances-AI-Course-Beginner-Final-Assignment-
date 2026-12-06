@@ -11,6 +11,7 @@ development:
 test:
   <<: *default
 
+# 本番でもキャッシュはメモリに置く（config/environments/production.rb）。
+# キャッシュ用の別のデータベース（cache）は作らないので、指定しない（D-9 3）
 production:
-  database: cache
   <<: *default

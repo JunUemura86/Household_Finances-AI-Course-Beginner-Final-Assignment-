@@ -1,0 +1,18 @@
+# 証明書をまだ取っていないときの設定（D-9 2-2）
+# Let's Encrypt が「このアドレスの持ち主か」を確かめに来る入口だけを開ける
+
+server {
+    listen 80;
+    server_name ${APP_DOMAIN};
+
+    # certbot が置いた確認用のファイルを返す
+    location /.well-known/acme-challenge/ {
+        root /var/www/certbot;
+    }
+
+    location / {
+        default_type text/plain;
+        charset utf-8;
+        return 503 "証明書をまだ取っていません。README の手順で certbot を動かしてください。\n";
+    }
+}

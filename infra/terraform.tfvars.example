@@ -1,0 +1,9 @@
+# 値の見本。このファイルを terraform.tfvars という名前でコピーして、本物の値を書く
+# terraform.tfvars はリポジトリに入れない（.gitignore に書いてある）。ここには本物の値を書かない
+
+# 自分の家の IP アドレス（調べ方：curl https://checkip.amazonaws.com）
+home_ip = "203.0.113.10"
+
+# RDS（MySQL）の管理者のパスワード（8文字以上。/ @ " と空白は使えない）
+# 作り方の例：openssl rand -hex 16
+db_password = ""
