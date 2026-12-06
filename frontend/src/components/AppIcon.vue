@@ -55,6 +55,11 @@ const icons = {
     path('M12 15V4M7.5 8.5L12 4l4.5 4.5'),
     path('M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3'),
   ],
+  chart: [path('M4 20h16'), path('M7 16v-5M12 16V6M17 16v-8')],
+  trophy: [
+    path('M8 4h8v5a4 4 0 0 1-8 0z'),
+    path('M8 6H5a3 3 0 0 0 3 4M16 6h3a3 3 0 0 1-3 4M12 13v4M8.5 20h7M10 17h4'),
+  ],
   plus: [path('M12 5v14M5 12h14')],
   edit: [path('M4 20h4L19 9l-4-4L4 16z'), path('M13.5 6.5l4 4')],
   file: [path('M6 3h8l4 4v14H6z'), path('M14 3v4h4M9 12h6M9 16h6')],
