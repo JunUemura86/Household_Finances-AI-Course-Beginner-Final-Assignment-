@@ -67,12 +67,19 @@ const emit = defineEmits<{ close: [] }>()
   flex: 1;
   overflow-y: auto;
   padding: 16px;
+  /* スマホでは枠が画面いっぱいに出るので、いちばん下の保存ボタンが Chrome などのバーに
+     隠れないよう、下に大きめの余白を取る（App.vue の .content と同じ考え方） */
+  padding-bottom: calc(120px + env(safe-area-inset-bottom));
 }
 
 @media (min-width: 768px) {
   .backdrop {
     align-items: center;
     padding: 24px;
+  }
+
+  .dialog-body {
+    padding-bottom: 16px;
   }
 
   .dialog {

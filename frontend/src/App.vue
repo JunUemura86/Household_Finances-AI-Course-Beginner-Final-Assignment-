@@ -208,6 +208,10 @@ async function onLogout(): Promise<void> {
 
 .content {
   padding: 16px;
+  /* スマホでは、ページのいちばん下まで来ると Chrome などのバー（タブ・アドレス）が画面の下に出て、
+     いちばん下のボタン（予算の保存など）が隠れたまま押せなくなる。ボタンをバーより上まで
+     スクロールできるよう、下に大きめの余白を取る（iPhone の画面下の部分の分も足す） */
+  padding-bottom: calc(120px + env(safe-area-inset-bottom));
   max-width: 960px;
 }
 
@@ -217,6 +221,10 @@ async function onLogout(): Promise<void> {
 
 /* ---- PC（幅 768px 以上）：メニューを左に常に出す ---- */
 @media (min-width: 768px) {
+  .content {
+    padding-bottom: 16px;
+  }
+
   .layout {
     display: flex;
     min-height: 100vh;
