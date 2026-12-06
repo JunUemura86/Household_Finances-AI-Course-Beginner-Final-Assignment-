@@ -5,6 +5,8 @@
 // 入力の確かめはサーバーが行い、間違いは項目の横に出す（D-4 1-5）
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { NAlert, NButton, NEmpty, NProgress, NSpin, NTable, NTag } from 'naive-ui'
+import AppIcon from '@/components/AppIcon.vue'
 import HelpButton from '@/components/HelpButton.vue'
 import { vHalfWidthNumber } from '@/components/halfWidthNumber'
 import { confirmDialog } from '@/components/useConfirm'
@@ -103,6 +105,19 @@ const visibleRows = computed(() => {
 const hasUnpaid = computed(() => schedule.value.some((r) => r.unpaid_interest > 0))
 
 const monthText = (month: string | null) => (month ? formatMonth(month) : '－')
+
+/** 今月の返済のうち、元金の割合（元金と利息の横棒に使う） */
+const principalRate = computed(() => {
+  const m = summary.value?.this_month
+  if (!m || m.payment <= 0) return 0
+  return Math.round((m.principal / m.payment) * 100)
+})
+
+// 今の金利（いちばん新しく始まった金利）の行を目立たせる
+const currentRateId = computed(() => {
+  const started = sortedRates.value.filter((r) => r.start_month <= thisMonth)
+  return started.length ? started[started.length - 1].id : null
+})
 
 // 金利・上書き・繰上返済の登録・修正（LoanItemDialog）
 const itemDialog = ref<{ kind: 'rate' | 'override' | 'prepayment'; itemId: number | null } | null>(
@@ -293,22 +308,46 @@ async function remove(): Promise<void> {
 </script>
 
 <template>
-  <RouterLink to="/loans" class="back-link">← ローン一覧へ戻る</RouterLink>
+  <RouterLink v-slot="{ navigate }" to="/loans" custom>
+    <NButton text size="large" class="back-link" @click="navigate">
+      <template #icon><AppIcon name="chevronLeft" /></template>
+      ローン一覧へ戻る
+    </NButton>
+  </RouterLink>
 
-  <p v-if="loading" class="sub-text">読み込み中…</p>
-  <div v-else-if="notFound" class="card">このローンは見つかりません。</div>
-  <p v-else-if="loadError" class="field-error" role="alert">{{ loadError }}</p>
+  <div v-if="loading" class="loading">
+    <NSpin size="small" />
+    <span>読み込み中…</span>
+  </div>
+  <section v-else-if="notFound" class="tile">
+    <NEmpty description="このローンは見つかりません。" />
+  </section>
+  <NAlert v-else-if="loadError" type="error" role="alert">{{ loadError }}</NAlert>
 
   <!-- 詳細の表示 -->
-  <template v-else-if="!editing && loan && summary">
-    <div class="detail-header">
-      <h2 class="detail-title">
-        {{ loan.label }}
-        <span v-if="!loan.is_active" class="badge ended">完済</span>
-      </h2>
-      <button type="button" @click="startEdit">編集</button>
-    </div>
+  <div v-else-if="!editing && loan && summary" class="detail-view">
+    <!-- 上：名前・種類・状態・編集ボタン -->
+    <header class="detail-head">
+      <span class="head-icon" :class="{ ended: !loan.is_active }" aria-hidden="true">
+        <AppIcon name="house" :size="26" />
+      </span>
+      <div class="head-text">
+        <h2 class="head-title">{{ loan.label }}</h2>
+        <div class="head-tags">
+          <NTag size="small" round :bordered="false" type="warning"
+            >{{ loanTypeLabels[loan.loan_type] }}ローン</NTag
+          >
+          <NTag v-if="!loan.is_active" size="small" round :bordered="false">完済</NTag>
+          <span class="head-sub">{{ loan.lender }}</span>
+        </div>
+      </div>
+      <NButton secondary size="large" class="edit-button" @click="startEdit">
+        <template #icon><AppIcon name="edit" /></template>
+        編集
+      </NButton>
+    </header>
 
+    <!-- タブ（見た目は共通のタブ PillTabs と同じ。画面の中で切り替えるだけなので、ここで作る） -->
     <nav class="tabs" aria-label="ローンの情報">
       <button
         v-for="t in tabs"
@@ -324,94 +363,166 @@ async function remove(): Promise<void> {
     </nav>
 
     <!-- 概要 -->
-    <section v-if="tab === 'summary'" class="card">
-      <dl class="detail">
-        <dt>残高</dt>
-        <dd class="big">{{ formatYen(summary.balance) }}</dd>
-        <dt>今月の返済</dt>
-        <dd>
+    <template v-if="tab === 'summary'">
+      <section class="key-facts" aria-label="残高と今月の返済">
+        <div class="fact fact-hero">
+          <span class="fact-label">残高</span>
+          <span class="fact-number">{{ formatYen(summary.balance) }}</span>
+          <NProgress
+            type="line"
+            status="success"
+            :percentage="summary.progress_rate"
+            :show-indicator="false"
+            :height="8"
+            :border-radius="4"
+            :rail-color="'rgba(255, 255, 255, 0.2)'"
+            :color="'#ffffff'"
+            aria-label="返済の進み具合"
+          />
+          <span class="fact-sub">{{ summary.progress_rate }}% 返済済み</span>
+        </div>
+        <div class="fact">
+          <span class="fact-label">今月の返済</span>
           <template v-if="summary.this_month">
-            {{ formatYen(summary.this_month.payment) }}
-            <span class="sub-text breakdown">
-              元金<HelpButton term="principal" />{{
-                formatYen(summary.this_month.principal)
-              }}
-              ・利息<HelpButton term="interest" />{{ formatYen(summary.this_month.interest) }}
+            <span class="fact-number">{{ formatYen(summary.this_month.payment) }}</span>
+            <!-- 元金と利息の割合を、2色の横棒で見せる -->
+            <span class="split-bar" aria-hidden="true">
+              <span class="split-principal" :style="{ width: `${principalRate}%` }" />
+            </span>
+            <span class="breakdown">
+              <span class="legend legend-principal" aria-hidden="true" />元金<HelpButton
+                term="principal"
+              />{{ formatYen(summary.this_month.principal) }}
+              <span class="legend legend-interest" aria-hidden="true" />利息<HelpButton
+                term="interest"
+              />{{ formatYen(summary.this_month.interest) }}
             </span>
           </template>
-          <template v-else>－</template>
-        </dd>
-        <dt>今の金利</dt>
-        <dd>
-          {{ summary.current_rate }}%（{{ rateTypeLabels[loan.rate_type] }}）<HelpButton
-            :term="loan.rate_type === 'variable' ? 'variable_rate' : 'fixed_rate'"
-          />
-        </dd>
-        <dt>完済予定<HelpButton term="payoff_month" /></dt>
-        <dd>{{ monthText(summary.payoff_month) }}</dd>
-        <dt>返済の進み具合</dt>
-        <dd>{{ summary.progress_rate }}%</dd>
-        <dt>返済方法</dt>
-        <dd>
-          {{ repaymentMethodLabels[loan.repayment_method]
-          }}<HelpButton :term="loan.repayment_method" />
-        </dd>
-        <dt>5年ルール<HelpButton term="five_year_rule" /></dt>
-        <dd>
-          {{ loan.five_year_rule ? 'あり' : 'なし' }}
-          <span v-if="loan.five_year_rule" class="sub-text"
-            >（125%ルール<HelpButton term="rule_125" />もあり。次の見直し
-            {{ monthText(loan.next_review_month) }}）</span
-          >
-        </dd>
-        <dt>借入額</dt>
-        <dd>{{ formatYen(loan.original_principal) }}</dd>
-        <dt>金融機関</dt>
-        <dd>{{ loan.lender }}（{{ loanTypeLabels[loan.loan_type] }}ローン）</dd>
-        <dt>名義人</dt>
-        <dd>{{ loan.member_name }}</dd>
-        <dt>返済口座</dt>
-        <dd>{{ loan.account_label }}（毎月{{ loan.pay_day }}日）</dd>
-        <dt>計算の起点<HelpButton term="base_month" /></dt>
-        <dd>{{ formatMonth(loan.base_month) }}の返済後の残高 {{ formatYen(loan.base_balance) }}</dd>
-        <dt>ボーナス返済<HelpButton term="bonus_repayment" /></dt>
-        <dd>
-          {{
-            loan.bonus_month_1 ? `${loan.bonus_month_1}月・${loan.bonus_month_2 ?? '－'}月` : 'なし'
-          }}
-        </dd>
-      </dl>
-    </section>
+          <span v-else class="fact-none">－</span>
+        </div>
+        <div class="fact">
+          <span class="fact-label">完済予定<HelpButton term="payoff_month" /></span>
+          <span class="fact-number">{{ monthText(summary.payoff_month) }}</span>
+          <span class="fact-sub"
+            >今の金利 <strong>{{ summary.current_rate }}%</strong>（{{
+              rateTypeLabels[loan.rate_type]
+            }}）<HelpButton :term="loan.rate_type === 'variable' ? 'variable_rate' : 'fixed_rate'"
+          /></span>
+        </div>
+      </section>
+
+      <section class="tile" aria-labelledby="conditions-title">
+        <header class="tile-head">
+          <span class="icon icon-blue" aria-hidden="true"><AppIcon name="book" /></span>
+          <h3 id="conditions-title" class="tile-title">借入条件</h3>
+        </header>
+        <dl class="detail-list">
+          <div>
+            <dt>返済方法</dt>
+            <dd>
+              {{ repaymentMethodLabels[loan.repayment_method]
+              }}<HelpButton :term="loan.repayment_method" />
+            </dd>
+          </div>
+          <div>
+            <dt>5年ルール<HelpButton term="five_year_rule" /></dt>
+            <dd>
+              {{ loan.five_year_rule ? 'あり' : 'なし' }}
+              <span v-if="loan.five_year_rule" class="sub-text"
+                >（125%ルール<HelpButton term="rule_125" />もあり。次の見直し
+                {{ monthText(loan.next_review_month) }}）</span
+              >
+            </dd>
+          </div>
+          <div>
+            <dt>借入額</dt>
+            <dd>{{ formatYen(loan.original_principal) }}</dd>
+          </div>
+          <div>
+            <dt>金融機関</dt>
+            <dd>{{ loan.lender }}（{{ loanTypeLabels[loan.loan_type] }}ローン）</dd>
+          </div>
+          <div>
+            <dt>名義人</dt>
+            <dd>{{ loan.member_name }}</dd>
+          </div>
+          <div>
+            <dt>返済口座</dt>
+            <dd>{{ loan.account_label }}（毎月{{ loan.pay_day }}日）</dd>
+          </div>
+          <div>
+            <dt>計算の起点<HelpButton term="base_month" /></dt>
+            <dd>
+              {{ formatMonth(loan.base_month) }}の返済後の残高 {{ formatYen(loan.base_balance) }}
+            </dd>
+          </div>
+          <div>
+            <dt>ボーナス返済<HelpButton term="bonus_repayment" /></dt>
+            <dd>
+              {{
+                loan.bonus_month_1
+                  ? `${loan.bonus_month_1}月・${loan.bonus_month_2 ?? '－'}月`
+                  : 'なし'
+              }}
+            </dd>
+          </div>
+        </dl>
+      </section>
+    </template>
 
     <!-- 金利 -->
-    <section v-else-if="tab === 'rates'" class="card">
-      <p class="sub-text">
+    <section v-else-if="tab === 'rates'" class="tile">
+      <header class="tile-head">
+        <span class="icon icon-orange" aria-hidden="true"><AppIcon name="chart" /></span>
+        <h3 class="tile-title">金利の変化</h3>
+      </header>
+      <p class="sub-text note">
         金利が変わったら、銀行の通知を見て登録します。返済予定表は自動で計算し直します。行を押すと直せます。
       </p>
-      <ul class="list">
+      <ul class="item-list">
         <li v-for="r in sortedRates" :key="r.id">
           <button
             type="button"
-            class="list-row"
+            class="item-row"
+            :class="{ current: r.id === currentRateId }"
             @click="itemDialog = { kind: 'rate', itemId: r.id }"
           >
-            <span>{{ formatMonth(r.start_month) }}から</span>
-            <strong>{{ r.rate }}%</strong>
+            <span class="item-main">
+              <span>{{ formatMonth(r.start_month) }}から</span>
+              <NTag v-if="r.id === currentRateId" size="small" round :bordered="false" type="info"
+                >今の金利</NTag
+              >
+            </span>
+            <strong class="item-value">{{ r.rate }}%</strong>
+            <AppIcon name="chevronRight" :size="18" class="chevron" />
           </button>
         </li>
       </ul>
-      <button type="button" class="add-row" @click="itemDialog = { kind: 'rate', itemId: null }">
-        ＋ 金利の変更を登録
-      </button>
+      <NButton
+        dashed
+        size="large"
+        class="add-row"
+        @click="itemDialog = { kind: 'rate', itemId: null }"
+      >
+        <template #icon><AppIcon name="plus" /></template>
+        金利の変更を登録
+      </NButton>
     </section>
 
     <!-- 返済予定表 -->
-    <section v-else-if="tab === 'schedule'" class="card">
-      <p class="sub-text">
-        銀行と同じ決まり（ボーナス返済・5年ルールなども含む）で計算しています。銀行の返済予定表と1円ずれる月があれば、金利のタブの「返済額の上書き」で合わせてください。
+    <section v-else-if="tab === 'schedule'" class="tile">
+      <header class="tile-head">
+        <span class="icon icon-blue" aria-hidden="true"><AppIcon name="calendar" /></span>
+        <h3 class="tile-title">返済予定表</h3>
+        <span class="chip">{{
+          showAll ? `すべて（${schedule.length}回分）` : '今月から12か月分'
+        }}</span>
+      </header>
+      <p class="sub-text note">
+        銀行と同じ決まり（ボーナス返済・5年ルールなども含む）で計算しています。銀行の返済予定表と1円ずれる月があれば、「返済額を上書き」で合わせてください。
       </p>
       <div class="table-wrap">
-        <table class="schedule">
+        <NTable size="small" class="schedule">
           <thead>
             <tr>
               <th>月</th>
@@ -426,7 +537,10 @@ async function remove(): Promise<void> {
             <tr v-for="r in visibleRows" :key="r.month" :class="{ current: r.month === thisMonth }">
               <td>
                 {{ r.month.slice(0, 4) }}/{{ r.month.slice(5) }}
-                <span v-if="r.is_overridden" class="badge">上書き</span>
+                <NTag v-if="r.month === thisMonth" size="tiny" round :bordered="false" type="info"
+                  >今月</NTag
+                >
+                <NTag v-if="r.is_overridden" size="tiny" round :bordered="false">上書き</NTag>
               </td>
               <td>{{ formatYen(r.payment) }}</td>
               <td>{{ formatYen(r.principal) }}</td>
@@ -435,28 +549,30 @@ async function remove(): Promise<void> {
               <td>{{ formatYen(r.balance) }}</td>
             </tr>
           </tbody>
-        </table>
+        </NTable>
       </div>
       <div class="schedule-buttons">
-        <button type="button" @click="showAll = !showAll">
+        <NButton secondary @click="showAll = !showAll">
           {{ showAll ? '今月から12か月分だけ表示' : `すべて表示（${schedule.length}回分）` }}
-        </button>
-        <button type="button" @click="itemDialog = { kind: 'override', itemId: null }">
+        </NButton>
+        <NButton secondary @click="itemDialog = { kind: 'override', itemId: null }">
+          <template #icon><AppIcon name="edit" /></template>
           返済額を上書き
-        </button>
+        </NButton>
         <HelpButton term="override" />
       </div>
       <template v-if="loan.overrides.length">
-        <h3 class="sub-title">上書きした返済額</h3>
-        <ul class="list">
+        <h4 class="sub-title">上書きした返済額</h4>
+        <ul class="item-list">
           <li v-for="o in loan.overrides" :key="o.id">
             <button
               type="button"
-              class="list-row"
+              class="item-row"
               @click="itemDialog = { kind: 'override', itemId: o.id }"
             >
-              <span>{{ formatMonth(o.start_month) }}から</span>
-              <strong>{{ formatYen(o.monthly_amount) }}</strong>
+              <span class="item-main">{{ formatMonth(o.start_month) }}から</span>
+              <strong class="item-value">{{ formatYen(o.monthly_amount) }}</strong>
+              <AppIcon name="chevronRight" :size="18" class="chevron" />
             </button>
           </li>
         </ul>
@@ -464,38 +580,45 @@ async function remove(): Promise<void> {
     </section>
 
     <!-- 繰上返済 -->
-    <section v-else class="card">
-      <p class="sub-text">
+    <section v-else class="tile">
+      <header class="tile-head">
+        <span class="icon icon-green" aria-hidden="true"><AppIcon name="check" /></span>
+        <h3 class="tile-title">繰上返済の記録</h3>
+      </header>
+      <p class="sub-text note">
         実際にした繰上返済<HelpButton
           term="prepayment"
         />を記録すると、残高と返済予定表を計算し直します。行を押すと直せます。
       </p>
-      <ul v-if="loan.prepayments.length" class="list">
+      <ul v-if="loan.prepayments.length" class="item-list">
         <li v-for="p in loan.prepayments" :key="p.id">
           <button
             type="button"
-            class="list-row"
+            class="item-row"
             @click="itemDialog = { kind: 'prepayment', itemId: p.id }"
           >
-            <span class="row-main">
+            <span class="item-main item-column">
               <span>{{ formatMonth(p.paid_month) }}</span>
               <span class="sub-text"
                 >{{ prepayTypeLabels[p.prepay_type] }}・{{ prepayTargetLabels[p.target] }}
                 {{ p.memo }}</span
               >
             </span>
-            <strong>{{ formatYen(p.amount) }}</strong>
+            <strong class="item-value">{{ formatYen(p.amount) }}</strong>
+            <AppIcon name="chevronRight" :size="18" class="chevron" />
           </button>
         </li>
       </ul>
-      <p v-else class="sub-text">まだ記録はありません。</p>
-      <button
-        type="button"
+      <NEmpty v-else size="small" description="まだ記録はありません。" class="empty" />
+      <NButton
+        dashed
+        size="large"
         class="add-row"
         @click="itemDialog = { kind: 'prepayment', itemId: null }"
       >
-        ＋ 繰上返済を記録
-      </button>
+        <template #icon><AppIcon name="plus" /></template>
+        繰上返済を記録
+      </NButton>
     </section>
 
     <LoanItemDialog
@@ -506,7 +629,7 @@ async function remove(): Promise<void> {
       @close="itemDialog = null"
       @saved="onItemSaved"
     />
-  </template>
+  </div>
 
   <!-- 借入条件の登録・編集 -->
   <form v-else class="card" novalidate @submit.prevent="save" @keydown.enter="preventImeEnter">
@@ -714,122 +837,419 @@ async function remove(): Promise<void> {
 </template>
 
 <style scoped>
+/* ======== 詳細の表示 ======== */
 .back-link {
-  display: inline-flex;
-  align-items: center;
   min-height: 44px;
   margin-bottom: 8px;
 }
 
-.detail-header {
+.loading {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: center;
   gap: 8px;
-  margin-bottom: 12px;
-}
-
-.detail-title {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  margin: 0 0 8px;
-  font-size: 20px;
-}
-
-.detail-header .detail-title {
-  margin: 0;
-}
-
-.badge.ended {
-  background: var(--color-bg);
+  padding: 32px;
   color: var(--color-sub);
 }
 
-.tabs {
+.detail-view {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- 上：名前と編集ボタン（保険の詳細と同じ形） ---- */
+.detail-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 16px;
+}
+
+.head-icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 52px;
+  height: 52px;
+  border-radius: 14px;
+  background: #fdf1e5;
+  color: #d9822b;
+}
+
+.head-icon.ended {
+  background: #f1f4f8;
+  color: var(--color-sub);
+}
+
+.head-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.head-title {
+  margin: 0 0 4px;
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.head-tags {
   display: flex;
   flex-wrap: wrap;
-  margin-bottom: 12px;
-  border-bottom: 1px solid var(--color-border);
+  align-items: center;
+  gap: 6px 8px;
+}
+
+.head-sub {
+  color: var(--color-sub);
+  font-size: 13px;
+}
+
+.edit-button {
+  flex: none;
+}
+
+/* ---- タブ（PillTabs と同じ見た目） ---- */
+.tabs {
+  display: flex;
+  gap: 4px;
+  margin: 0 0 16px;
+  padding: 4px;
+  border-radius: 12px;
+  background: #e9edf3;
 }
 
 .tab {
   flex: 1;
+  min-height: 44px;
+  padding: 0 12px;
   border: none;
-  border-radius: 0;
+  border-radius: 9px;
   background: none;
   color: var(--color-sub);
+  font-size: 15px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition:
+    background 0.15s,
+    color 0.15s;
+}
+
+.tab:hover {
+  color: var(--color-text);
 }
 
 .tab.active {
+  background: #fff;
   color: var(--color-primary);
-  font-weight: 700;
-  box-shadow: inset 0 -3px 0 var(--color-primary);
+  box-shadow:
+    0 1px 2px rgba(16, 24, 40, 0.08),
+    0 1px 6px rgba(16, 24, 40, 0.06);
 }
 
-.detail {
+@media (min-width: 768px) {
+  .tabs {
+    display: inline-flex;
+  }
+
+  .tab {
+    flex: 0 0 auto;
+    padding: 0 24px;
+  }
+}
+
+/* ---- 概要：大事な3つ ---- */
+.key-facts {
   display: grid;
-  grid-template-columns: 8em 1fr;
-  gap: 10px 12px;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+@media (min-width: 900px) {
+  .key-facts {
+    grid-template-columns: 1.2fr 1fr 1fr;
+  }
+}
+
+.fact {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 16px 20px;
+  border: 1px solid #e6eaf0;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow:
+    0 1px 2px rgba(16, 24, 40, 0.04),
+    0 4px 12px rgba(16, 24, 40, 0.06);
+}
+
+/* 残高は青い帯にする */
+.fact-hero {
+  border: none;
+  background: linear-gradient(135deg, #2f5d8a 0%, #1f3f63 100%);
+  color: #fff;
+}
+
+.fact-label {
+  display: flex;
+  align-items: center;
+  color: var(--color-sub);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.fact-hero .fact-label,
+.fact-hero .fact-sub {
+  color: rgba(255, 255, 255, 0.8);
+}
+
+.fact-number {
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.fact-hero .fact-number {
+  font-size: 28px;
+}
+
+.fact-sub {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  color: var(--color-sub);
+  font-size: 13px;
+}
+
+.fact-none {
+  color: var(--color-sub);
+  font-size: 22px;
+}
+
+/* 元金（青）と利息（オレンジ）の横棒 */
+.split-bar {
+  display: block;
+  height: 8px;
+  border-radius: 4px;
+  background: #f0b27a;
+  overflow: hidden;
+}
+
+.split-principal {
+  display: block;
+  height: 100%;
+  background: var(--color-primary);
+}
+
+.breakdown {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 4px;
+  color: var(--color-sub);
+  font-size: 13px;
+}
+
+.legend {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 2px;
+  border-radius: 2px;
+}
+
+.legend-principal {
+  background: var(--color-primary);
+}
+
+.legend-interest {
+  margin-left: 8px;
+  background: #f0b27a;
+}
+
+/* ---- カード（ホームと同じ見た目） ---- */
+.tile {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 20px;
+  border: 1px solid #e6eaf0;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow:
+    0 1px 2px rgba(16, 24, 40, 0.04),
+    0 4px 12px rgba(16, 24, 40, 0.06);
+}
+
+.tile-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.tile-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.chip {
+  margin-left: auto;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: #f1f4f8;
+  color: var(--color-sub);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+}
+
+.icon-blue {
+  background: var(--color-primary-light);
+  color: var(--color-primary);
+}
+
+.icon-green {
+  background: #e7f5ec;
+  color: #1e8e3e;
+}
+
+.icon-orange {
+  background: #fdf1e5;
+  color: #d9822b;
+}
+
+.note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  margin: 0 0 12px;
+}
+
+.empty {
+  padding: 12px 0;
+}
+
+/* 項目名と中身の並び（借入条件） */
+.detail-list {
   margin: 0;
 }
 
-.detail dt {
+.detail-list > div {
+  display: grid;
+  grid-template-columns: 8em 1fr;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid #eef1f5;
+}
+
+.detail-list > div:last-child {
+  border-bottom: none;
+}
+
+.detail-list dt {
   display: flex;
   align-items: center;
   color: var(--color-sub);
   font-size: 14px;
 }
 
-.detail dd {
+.detail-list dd {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   margin: 0;
+  min-width: 0;
 }
 
-.detail dd.big {
-  font-size: 22px;
-  font-weight: 700;
+/* 金利・上書き・繰上返済の行 */
+.item-list {
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+  border: 1px solid #e6eaf0;
+  border-radius: 10px;
+  overflow: hidden;
 }
 
-.breakdown {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  margin-left: 4px;
+.item-list > li {
+  border-bottom: 1px solid #eef1f5;
 }
 
-.list {
-  margin-bottom: 12px;
+.item-list > li:last-child {
+  border-bottom: none;
 }
 
-.row-main {
+.item-row {
   display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 56px;
+  padding: 8px 12px 8px 16px;
+  border: none;
+  border-radius: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+}
+
+.item-row:hover {
+  background: #f8fafc;
+}
+
+.item-row.current {
+  background: var(--color-primary-light);
+}
+
+.item-main {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.item-column {
   flex-direction: column;
+  align-items: flex-start;
+  gap: 0;
+}
+
+.item-value {
+  font-size: 17px;
+}
+
+.chevron {
+  color: #a8b3c0;
 }
 
 .add-row {
-  border-style: dashed;
+  align-self: flex-start;
 }
 
+/* 返済予定表 */
 .table-wrap {
   overflow-x: auto;
-  margin: 8px 0;
+  margin-bottom: 12px;
 }
 
 .schedule {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 14px;
   white-space: nowrap;
 }
 
 .schedule th,
 .schedule td {
-  padding: 6px 8px;
-  border-bottom: 1px solid var(--color-border);
   text-align: right;
 }
 
@@ -838,7 +1258,7 @@ async function remove(): Promise<void> {
   text-align: left;
 }
 
-.schedule tr.current {
+.schedule tr.current td {
   background: var(--color-primary-light);
   font-weight: 700;
 }
@@ -852,8 +1272,18 @@ async function remove(): Promise<void> {
 }
 
 .sub-title {
-  margin: 12px 0 8px;
+  margin: 8px 0;
   font-size: 15px;
+}
+
+/* ======== 借入条件の登録・編集（手順3で作り替える） ======== */
+.detail-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+  font-size: 20px;
 }
 
 .field-label {
