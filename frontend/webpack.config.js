@@ -10,7 +10,11 @@ module.exports = (_env, argv) => ({
     // 完成した画面のファイルは backend/public/ に出す（D-7 1-4）
     path: path.resolve(__dirname, '../backend/public'),
     filename: 'assets/[name].[contenthash].js',
+    // 開いたときに読み込む画面のファイル（分割読み込み：D-7 1-4）
+    chunkFilename: 'assets/[name].[contenthash].js',
     publicPath: '/',
+    // build のたびに、前の build で出た古いファイルを消す。robots.txt は Rails 側のファイルなので残す
+    clean: { keep: /^robots\.txt$/ },
   },
   resolve: {
     extensions: ['.ts', '.js', '.vue'],

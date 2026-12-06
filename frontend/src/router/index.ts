@@ -1,23 +1,34 @@
 // メニューと画面の切り替え（D-3 1、D-7 2-4）
 import { createRouter, createWebHistory } from 'vue-router'
+// 最初に開くホームとログインだけは、はじめから読み込んでおく
 import HomeView from '@/views/HomeView.vue'
-import TransactionListView from '@/views/TransactionListView.vue'
-import CsvImportView from '@/views/CsvImportView.vue'
-import ReportView from '@/views/ReportView.vue'
-import BudgetView from '@/views/BudgetView.vue'
-import RecurringListView from '@/views/RecurringListView.vue'
-import AssetView from '@/views/AssetView.vue'
-import InsuranceListView from '@/views/InsuranceListView.vue'
-import InsuranceDetailView from '@/views/InsuranceDetailView.vue'
-import LoanListView from '@/views/LoanListView.vue'
-import LoanDetailView from '@/views/LoanDetailView.vue'
-import LoanSimulationView from '@/views/LoanSimulationView.vue'
-import AccountSettingsView from '@/views/AccountSettingsView.vue'
-import OptionSettingsView from '@/views/OptionSettingsView.vue'
 import LoginView from '@/views/LoginView.vue'
 import { onUnauthorized } from '@/api/client'
 import { fetchSession, markLoggedOut, sessionState } from '@/api/session'
 import { safeRedirect } from '@/utils/redirect'
+
+// ほかの画面は、初めて開いたときに読み込む（分割読み込み：D-7 1-4）
+// メニューのまとまりごとに1つのファイルにする（webpackChunkName）。同じまとまりの中ならタブを切り替えても待たない
+const TransactionListView = () =>
+  import(/* webpackChunkName: "kakeibo" */ '@/views/TransactionListView.vue')
+const CsvImportView = () => import(/* webpackChunkName: "kakeibo" */ '@/views/CsvImportView.vue')
+const ReportView = () => import(/* webpackChunkName: "kakeibo" */ '@/views/ReportView.vue')
+const BudgetView = () => import(/* webpackChunkName: "kakeibo" */ '@/views/BudgetView.vue')
+const RecurringListView = () =>
+  import(/* webpackChunkName: "kakeibo" */ '@/views/RecurringListView.vue')
+const AssetView = () => import(/* webpackChunkName: "assets" */ '@/views/AssetView.vue')
+const InsuranceListView = () =>
+  import(/* webpackChunkName: "insurance" */ '@/views/InsuranceListView.vue')
+const InsuranceDetailView = () =>
+  import(/* webpackChunkName: "insurance" */ '@/views/InsuranceDetailView.vue')
+const LoanListView = () => import(/* webpackChunkName: "loans" */ '@/views/LoanListView.vue')
+const LoanDetailView = () => import(/* webpackChunkName: "loans" */ '@/views/LoanDetailView.vue')
+const LoanSimulationView = () =>
+  import(/* webpackChunkName: "loans" */ '@/views/LoanSimulationView.vue')
+const AccountSettingsView = () =>
+  import(/* webpackChunkName: "settings" */ '@/views/AccountSettingsView.vue')
+const OptionSettingsView = () =>
+  import(/* webpackChunkName: "settings" */ '@/views/OptionSettingsView.vue')
 
 declare module 'vue-router' {
   interface RouteMeta {
