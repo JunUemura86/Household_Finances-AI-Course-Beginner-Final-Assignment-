@@ -2,6 +2,8 @@
 // SC-03 収支の入力・編集（一覧の上に重ねて表示）（F-04、F-06、F-33、D-4 4-3）
 // 入力の確かめはサーバーが行い、間違いは項目の横に出す（D-4 1-5）
 import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { NAlert, NButton, NDatePicker, NInput, NRadioButton, NRadioGroup, NSelect } from 'naive-ui'
+import AppIcon from '@/components/AppIcon.vue'
 import BaseDialog from '@/components/BaseDialog.vue'
 import { confirmDialog } from '@/components/useConfirm'
 import { showToast } from '@/components/useToast'
@@ -20,8 +22,7 @@ import { filters } from '@/components/useFilters'
 import { dateIn, monthOf, today } from '@/utils/date'
 import { formatYen } from '@/utils/format'
 import { preventImeEnter } from '@/utils/ime'
-import { parseInteger } from '@/utils/number'
-import { vHalfWidthNumber } from '@/components/halfWidthNumber'
+import { parseInteger, toHalfWidthNumber } from '@/utils/number'
 
 const props = defineProps<{ transaction: TransactionRecord | null }>()
 /** saved：保存・削除したとき。保存したときは、その収支の日付を渡す（一覧の月を合わせるため） */
@@ -109,6 +110,38 @@ const cardOptions = computed(() => {
   }
   return options
 })
+
+// 選択欄（NSelect）の選択肢。支払いは「口座」「カード」のまとまりに分けて出す
+// なお、選択欄は、まだ選んでいないとき null にしないと「選ぶ」の案内が出ない（画面のデータでは 0 や '' で表している）
+// そのため画面では `|| null` を付けて渡し、選んだら元の形に戻す
+const paymentSelectOptions = computed(() => [
+  {
+    type: 'group',
+    label: '口座',
+    key: 'account',
+    children: accountOptions.value.map((a) => ({ label: a.label, value: `account:${a.id}` })),
+  },
+  {
+    type: 'group',
+    label: 'カード',
+    key: 'card',
+    children: cardOptions.value.map((c) => ({ label: c.label, value: `card:${c.id}` })),
+  },
+])
+const categorySelectOptions = computed(() =>
+  categoryOptions.value.map((c) => ({ label: c.name, value: c.id })),
+)
+
+/**
+ * 金額の欄から離れたときに、全角の数字を半角に書き換える
+ * （入力中に書き換えると日本語入力の変換を邪魔するので、離れたときにする）
+ */
+function toHalfWidth(target: { amountText: string }): void {
+  target.amountText = toHalfWidthNumber(target.amountText)
+}
+
+// 間違いがある欄は、枠を赤くする
+const statusOf = (key: string) => (errors.value[key] ? 'error' : undefined)
 
 // 収入・支出を切り替えたら、合わない費目は選び直してもらう
 watch(
@@ -219,182 +252,270 @@ async function remove(): Promise<void> {
 
 <template>
   <BaseDialog :title="isNew ? '収支を追加' : '収支を編集'" @close="emit('close')">
-    <form novalidate @submit.prevent="save" @keydown.enter="preventImeEnter">
-      <p v-if="isCsv" class="csv-note">CSV から取り込んだ収支は、費目とメモだけ直せます。</p>
+    <form novalidate class="tx-form" @submit.prevent="save" @keydown.enter="preventImeEnter">
+      <NAlert v-if="isCsv" type="info" :show-icon="false" class="csv-note">
+        CSV から取り込んだ収支は、費目とメモだけ直せます。
+      </NAlert>
 
       <div class="field">
         <span class="field-label">収入か支出か</span>
-        <div class="kind-switch" role="radiogroup" aria-label="収入か支出か">
-          <label :class="{ checked: form.kind === 'expense' }">
-            <input v-model="form.kind" type="radio" value="expense" :disabled="isCsv" /> 支出
-          </label>
-          <label :class="{ checked: form.kind === 'income' }">
-            <input v-model="form.kind" type="radio" value="income" :disabled="isCsv" /> 収入
-          </label>
-        </div>
+        <NRadioGroup
+          v-model:value="form.kind"
+          size="large"
+          class="kind-switch"
+          :class="`kind-${form.kind}`"
+          :disabled="isCsv"
+          aria-label="収入か支出か"
+        >
+          <NRadioButton value="expense">支出</NRadioButton>
+          <NRadioButton value="income">収入</NRadioButton>
+        </NRadioGroup>
         <span v-if="errors.kind" class="field-error">{{ errors.kind }}</span>
       </div>
 
-      <div class="field">
-        <label for="tx-date">日付</label>
-        <input id="tx-date" v-model="form.date" type="date" :disabled="isCsv" />
-        <span v-if="errors.date" class="field-error">{{ errors.date }}</span>
+      <div class="two-columns">
+        <div class="field">
+          <label for="tx-date">日付</label>
+          <NDatePicker
+            v-model:formatted-value="form.date"
+            type="date"
+            value-format="yyyy-MM-dd"
+            format="yyyy/MM/dd"
+            size="large"
+            input-readonly
+            :disabled="isCsv"
+            :status="statusOf('date')"
+            :input-props="{ id: 'tx-date' }"
+          />
+          <span v-if="errors.date" class="field-error">{{ errors.date }}</span>
+        </div>
+
+        <div class="field">
+          <label for="tx-amount">金額</label>
+          <NInput
+            v-model:value="form.amountText"
+            size="large"
+            placeholder="例：5000"
+            :disabled="isCsv"
+            :status="statusOf('amount')"
+            :input-props="{ id: 'tx-amount', inputmode: 'numeric' }"
+            class="amount-input"
+            @blur="toHalfWidth(form)"
+          >
+            <template #suffix>円</template>
+          </NInput>
+          <span v-if="errors.amount" class="field-error">{{ errors.amount }}</span>
+        </div>
       </div>
 
       <div class="field">
-        <label for="tx-amount">金額（円）</label>
-        <input
-          id="tx-amount"
-          v-model="form.amountText"
-          v-half-width-number
-          type="text"
-          inputmode="numeric"
-          placeholder="例：5000"
+        <span id="tx-payment-label" class="field-label">支払い</span>
+        <NSelect
+          :value="form.payment || null"
+          :options="paymentSelectOptions"
+          size="large"
+          placeholder="口座・カードから選ぶ"
           :disabled="isCsv"
+          :status="statusOf('payment')"
+          aria-labelledby="tx-payment-label"
+          @update:value="(v: string | null) => (form.payment = v ?? '')"
         />
-        <span v-if="errors.amount" class="field-error">{{ errors.amount }}</span>
-      </div>
-
-      <div class="field">
-        <label for="tx-payment">支払い</label>
-        <select id="tx-payment" v-model="form.payment" :disabled="isCsv">
-          <option value="" disabled>口座・カードから選ぶ</option>
-          <optgroup label="口座">
-            <option v-for="a in accountOptions" :key="a.id" :value="`account:${a.id}`">
-              {{ a.label }}
-            </option>
-          </optgroup>
-          <optgroup label="カード">
-            <option v-for="c in cardOptions" :key="c.id" :value="`card:${c.id}`">
-              {{ c.label }}
-            </option>
-          </optgroup>
-        </select>
         <span v-if="errors.payment" class="field-error">{{ errors.payment }}</span>
       </div>
 
       <div class="field">
         <label for="tx-payee">{{ form.kind === 'income' ? '入金元' : '支出先' }}</label>
-        <input id="tx-payee" v-model="form.payee" type="text" :disabled="isCsv" />
+        <NInput
+          v-model:value="form.payee"
+          size="large"
+          :disabled="isCsv"
+          :status="statusOf('payee')"
+          :input-props="{ id: 'tx-payee' }"
+        />
         <span v-if="errors.payee" class="field-error">{{ errors.payee }}</span>
       </div>
 
       <div class="field">
         <span class="field-label">費目</span>
-        <div v-for="(item, index) in form.items" :key="index" class="item-row">
-          <select v-model.number="item.category_id" :aria-label="`費目${index + 1}`">
-            <option :value="0" disabled>選ぶ</option>
-            <option v-for="c in categoryOptions" :key="c.id" :value="c.id">{{ c.name }}</option>
-          </select>
-          <template v-if="index === 0">
-            <span class="sub-text item-note">{{ firstItemNote }}</span>
-          </template>
-          <template v-else>
-            <input
-              v-model="item.amountText"
-              v-half-width-number
-              type="text"
-              inputmode="numeric"
-              class="item-amount"
-              placeholder="空なら均等"
-              :aria-label="`費目${index + 1}の金額`"
+        <div class="items">
+          <div v-for="(item, index) in form.items" :key="index" class="item-row">
+            <NSelect
+              :value="item.category_id || null"
+              :options="categorySelectOptions"
+              size="large"
+              placeholder="選ぶ"
+              class="item-category"
+              :status="statusOf('items')"
+              :aria-label="`費目${index + 1}`"
+              @update:value="(v: number | null) => (item.category_id = v ?? 0)"
             />
-            <button
-              type="button"
-              class="remove-item"
-              :aria-label="`費目${index + 1}を外す`"
-              @click="removeItem(index)"
-            >
-              ✕
-            </button>
-          </template>
+            <template v-if="index === 0">
+              <span v-if="firstItemNote" class="item-note">{{ firstItemNote }}</span>
+            </template>
+            <template v-else>
+              <NInput
+                v-model:value="item.amountText"
+                size="large"
+                placeholder="空なら均等"
+                class="item-amount"
+                :input-props="{ inputmode: 'numeric', 'aria-label': `費目${index + 1}の金額` }"
+                @blur="toHalfWidth(item)"
+              >
+                <template #suffix>円</template>
+              </NInput>
+              <NButton
+                quaternary
+                circle
+                size="large"
+                :aria-label="`費目${index + 1}を外す`"
+                @click="removeItem(index)"
+              >
+                <template #icon><AppIcon name="close" /></template>
+              </NButton>
+            </template>
+          </div>
         </div>
-        <button type="button" class="add-item" @click="addItem">＋ 費目を追加</button>
+        <NButton dashed size="large" class="add-item" @click="addItem">
+          <template #icon><AppIcon name="plus" /></template>
+          費目を追加
+        </NButton>
         <span v-if="errors.items" class="field-error">{{ errors.items }}</span>
       </div>
 
       <div class="field">
         <label for="tx-memo">メモ</label>
-        <input id="tx-memo" v-model="form.memo" type="text" />
+        <NInput
+          v-model:value="form.memo"
+          size="large"
+          :status="statusOf('memo')"
+          :input-props="{ id: 'tx-memo' }"
+        />
         <span v-if="errors.memo" class="field-error">{{ errors.memo }}</span>
       </div>
 
-      <p v-if="errors.form" class="field-error" role="alert">{{ errors.form }}</p>
+      <NAlert v-if="errors.form" type="error" role="alert" class="form-error">{{
+        errors.form
+      }}</NAlert>
       <div class="form-buttons">
-        <button v-if="!isNew" type="button" class="danger" :disabled="sending" @click="remove">
+        <NButton
+          v-if="!isNew"
+          type="error"
+          secondary
+          size="large"
+          :disabled="sending"
+          @click="remove"
+        >
           削除
-        </button>
+        </NButton>
         <span v-else />
-        <button type="submit" class="primary" :disabled="sending || loading">保存</button>
+        <NButton
+          type="primary"
+          size="large"
+          attr-type="submit"
+          class="save-button"
+          :loading="sending"
+          :disabled="sending || loading"
+        >
+          保存
+        </NButton>
       </div>
     </form>
   </BaseDialog>
 </template>
 
 <style scoped>
-.csv-note {
-  margin: 0 0 16px;
-  padding: 8px 12px;
-  border-radius: var(--radius);
-  background: var(--color-primary-light);
-  font-size: 14px;
+.tx-form {
+  font-variant-numeric: tabular-nums;
 }
 
+.csv-note {
+  margin-bottom: 16px;
+}
+
+/* 収入・支出の切り替え：横いっぱいに2つ並べ、支出は赤・収入は緑で目立たせる */
 .kind-switch {
   display: flex;
-  gap: 8px;
 }
 
-.kind-switch label {
+.kind-switch :deep(.n-radio-button) {
   flex: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  min-height: 44px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius);
-  cursor: pointer;
+  text-align: center;
 }
 
-.kind-switch label.checked {
-  border-color: var(--color-primary);
-  background: var(--color-primary-light);
-  color: var(--color-primary);
+.kind-expense :deep(.n-radio-button--checked) {
+  --n-button-color-active: #fdecec !important;
+  --n-button-text-color-active: #c62828 !important;
+  --n-button-border-color-active: #c62828 !important;
   font-weight: 700;
 }
 
-.kind-switch input {
-  min-height: auto;
+.kind-income :deep(.n-radio-button--checked) {
+  --n-button-color-active: #e7f5ec !important;
+  --n-button-text-color-active: #1e8e3e !important;
+  --n-button-border-color-active: #1e8e3e !important;
+  font-weight: 700;
+}
+
+/* 日付と金額：PC では横に2つ並べる */
+.two-columns {
+  display: grid;
+  gap: 0 12px;
+}
+
+@media (min-width: 560px) {
+  .two-columns {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.amount-input :deep(input) {
+  font-weight: 700;
+  text-align: right;
+}
+
+/* 費目：選択欄・金額・外すボタンを1行に並べる */
+.items {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 8px;
 }
 
 .item-row {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-bottom: 8px;
 }
 
-.item-row select {
+.item-category {
   flex: 1;
   min-width: 0;
 }
 
 .item-note {
   flex: 1;
+  color: var(--color-sub);
+  font-size: 13px;
 }
 
 .item-amount {
-  width: 110px;
+  flex: none;
+  width: 130px;
 }
 
-.remove-item {
-  width: 44px;
-  padding: 0;
+.item-amount :deep(input) {
+  text-align: right;
 }
 
 .add-item {
   align-self: flex-start;
-  border-style: dashed;
+}
+
+.form-error {
+  margin-top: 8px;
+}
+
+.save-button {
+  min-width: 120px;
 }
 </style>
