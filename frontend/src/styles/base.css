@@ -12,7 +12,7 @@
   --color-danger: #c62828; /* 予算オーバー・マイナスは赤 */
   --radius: 8px;
   --shadow: 0 2px 8px rgba(31, 41, 51, 0.12);
-  --menu-width: 200px;
+  --menu-width: 232px;
 }
 
 *,
