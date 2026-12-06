@@ -3,6 +3,20 @@
 // ① カードとファイルを選んで読み込む（API-05：保存しない）→ ② 費目を確かめる → ③ 取り込む（API-06）
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import {
+  NAlert,
+  NButton,
+  NCheckbox,
+  NInput,
+  NSelect,
+  NStep,
+  NSteps,
+  NTag,
+  NUpload,
+  NUploadDragger,
+  type UploadFileInfo,
+} from 'naive-ui'
+import AppIcon from '@/components/AppIcon.vue'
 import BaseDialog from '@/components/BaseDialog.vue'
 import { showToast } from '@/components/useToast'
 import { filters } from '@/components/useFilters'
@@ -59,10 +73,16 @@ const file = ref<File | null>(null)
 const preview = ref<CsvPreview | null>(null)
 const rows = ref<PreviewRow[]>([])
 
-function onFileChange(event: Event): void {
-  const input = event.target as HTMLInputElement
-  file.value = input.files?.[0] ?? null
+// ファイルは、選んだ（置いた）だけではサーバーに送らない。「読み込む」を押したときに送る
+const fileList = ref<UploadFileInfo[]>([])
+
+function onFileChange(list: UploadFileInfo[]): void {
+  // 新しく選んだら、前のファイルと入れ替える（1つだけ）
+  fileList.value = list.slice(-1)
+  file.value = fileList.value[0]?.file ?? null
 }
+
+const cardOptions = computed(() => cards.value.map((c) => ({ label: c.label, value: c.id })))
 
 async function load(): Promise<void> {
   if (!file.value) return
@@ -149,17 +169,27 @@ function openName(id: number | null, row: PreviewRow | null = null): void {
   nameDialog.value = { id, row }
 }
 
-/** 明細の費目を選んだとき。「＋ 新しい費目を追加」なら、名前を入れる窓を開く */
-function onCategoryChange(row: PreviewRow, event: Event): void {
-  const select = event.target as HTMLSelectElement
-  const value = Number(select.value)
+const rowCategoryOptions = computed(() => [
+  { label: '未分類', value: 0 },
+  ...categories.value.map((c) => ({ label: c.name, value: c.id })),
+  { label: '＋ 新しい費目を追加', value: ADD_CATEGORY },
+])
+
+/**
+ * 明細の費目を選んだとき。「＋ 新しい費目を追加」なら、名前を入れる窓を開く
+ * （選択欄には row.category_id をそのまま渡しているので、選んでいた費目のままになる）
+ */
+function onCategoryChange(row: PreviewRow, value: number): void {
   if (value === ADD_CATEGORY) {
-    select.value = String(row.category_id) // 選んでいた費目に戻しておく
     openName(null, row)
     return
   }
   row.category_id = value
 }
+
+const shortDate = (date: string) => formatDate(date).slice(5)
+const dayOf = (date: string) => String(Number(date.slice(8)))
+const monthLabel = (date: string) => `${Number(date.slice(5, 7))}月`
 
 async function saveName(): Promise<void> {
   const d = nameDialog.value
@@ -232,168 +262,466 @@ async function importRows(): Promise<void> {
 </script>
 
 <template>
-  <RouterLink to="/transactions" class="back-link">← 収支一覧へ戻る</RouterLink>
+  <div class="csv-import">
+    <RouterLink v-slot="{ navigate }" to="/transactions" custom>
+      <NButton text size="large" class="back-link" @click="navigate">
+        <template #icon><AppIcon name="chevronLeft" /></template>
+        収支一覧へ戻る
+      </NButton>
+    </RouterLink>
 
-  <section v-if="step === 1" class="card">
-    <h2 class="step-title">① カードとファイルを選ぶ</h2>
-    <div class="field">
-      <label for="csv-card">カード</label>
-      <select id="csv-card" v-model.number="cardId">
-        <option v-if="!cards.length" :value="0" disabled>使用中の楽天カードがありません</option>
-        <option v-for="c in cards" :key="c.id" :value="c.id">{{ c.label }}</option>
-      </select>
-      <span v-if="errors.card_id" class="field-error">{{ errors.card_id }}</span>
-      <span v-if="!cards.length" class="sub-text">
-        設定の「口座・カード」で、楽天カードを登録してください。
-      </span>
-    </div>
-    <div class="field">
-      <label for="csv-file">楽天カードの CSV ファイル</label>
-      <input id="csv-file" type="file" accept=".csv" @change="onFileChange" />
-      <span v-if="errors.file" class="field-error">{{ errors.file }}</span>
-    </div>
-    <div class="form-buttons">
-      <span />
-      <button type="button" class="primary" :disabled="!file || !cardId || sending" @click="load">
-        読み込む
-      </button>
-    </div>
-    <p v-if="errors.form" class="field-error" role="alert">{{ errors.form }}</p>
-  </section>
+    <!-- 進み具合：① 選ぶ → ② 確認 → ③ 取り込む -->
+    <NSteps :current="step" size="small" class="steps">
+      <NStep title="カードとファイルを選ぶ" />
+      <NStep title="内容を確認する" />
+      <NStep title="取り込む" />
+    </NSteps>
 
-  <section v-else class="card">
-    <div class="step-header">
-      <h2 class="step-title">② 内容を確認する</h2>
-      <button type="button" @click="editorOpen = true">費目を編集</button>
-    </div>
-    <p class="counts">
-      新しい明細 <strong>{{ rows.length }}件</strong>
-      <span class="sub-text">／ 重複のため飛ばす {{ preview?.skipped_count ?? 0 }}件</span>
-    </p>
+    <section v-if="step === 1" class="tile">
+      <header class="tile-head">
+        <span class="icon" aria-hidden="true"><AppIcon name="upload" /></span>
+        <h2 class="tile-title">カードとファイルを選ぶ</h2>
+      </header>
 
-    <ul class="preview">
-      <li v-for="(r, index) in rows" :key="index" class="preview-row">
-        <div class="preview-top">
-          <span>{{ formatDate(r.date).slice(5) }} {{ r.payee }}</span>
-          <strong>{{ formatYen(r.amount) }}</strong>
-        </div>
-        <span v-if="r.memo" class="sub-text">{{ r.memo }}</span>
-        <select
-          :value="r.category_id"
-          :class="{ unclassified: r.category_id === 0 }"
-          :aria-label="`${r.payee}の費目`"
-          @change="onCategoryChange(r, $event)"
-        >
-          <option :value="0">未分類</option>
-          <option v-for="c in categories" :key="c.id" :value="c.id">{{ c.name }}</option>
-          <option :value="ADD_CATEGORY">＋ 新しい費目を追加</option>
-        </select>
-        <label v-if="canRemember(r)" class="remember">
-          <input v-model="r.remember" type="checkbox" /> このお店は次から自動でこの費目にする
-        </label>
-      </li>
-    </ul>
-
-    <div v-for="c in conflicts" :key="c.payee" class="conflict" role="alert">
-      <p class="conflict-title">次から自動の費目が分かれています</p>
-      <p>{{ c.payee }}：{{ c.choices.map((x) => `${x.name}（${x.count}件）`).join('・') }}</p>
-      <p>次からどれにしますか？</p>
-      <div class="conflict-choices">
-        <button
-          v-for="x in c.choices"
-          :key="x.category_id"
-          type="button"
-          @click="resolveConflict(c.payee, x.category_id)"
-        >
-          {{ x.name }}
-        </button>
-        <button type="button" @click="resolveConflict(c.payee, 0)">今回は覚えない</button>
-      </div>
-      <p class="sub-text">今回の明細の費目は、それぞれ選んだまま取り込みます。</p>
-    </div>
-
-    <p v-if="errors.rows" class="field-error" role="alert">{{ errors.rows }}</p>
-    <p v-if="errors.items" class="field-error" role="alert">{{ errors.items }}</p>
-    <p v-if="errors.form" class="field-error" role="alert">{{ errors.form }}</p>
-    <div class="form-buttons">
-      <button type="button" :disabled="sending" @click="cancel">やめる</button>
-      <button type="button" class="primary" :disabled="sending || !rows.length" @click="importRows">
-        取り込む
-      </button>
-    </div>
-  </section>
-
-  <!-- 費目の名前を入れる窓（追加・名前の変更）。費目の一覧の上に重ねて出す -->
-  <BaseDialog
-    v-if="nameDialog"
-    :title="nameDialog.id ? '費目の名前を変える' : '支出の費目を追加'"
-    @close="nameDialog = null"
-  >
-    <form novalidate @submit.prevent="saveName" @keydown.enter="preventImeEnter">
       <div class="field">
-        <label for="csv-category-name">名前</label>
-        <input id="csv-category-name" v-model="nameText" type="text" />
-        <span v-if="nameErrors.name" class="field-error">{{ nameErrors.name }}</span>
+        <span id="csv-card-label" class="field-label">カード</span>
+        <NSelect
+          :value="cardId || null"
+          :options="cardOptions"
+          size="large"
+          placeholder="使用中の楽天カードがありません"
+          :disabled="!cards.length"
+          :status="errors.card_id ? 'error' : undefined"
+          aria-labelledby="csv-card-label"
+          @update:value="(v: number | null) => (cardId = v ?? 0)"
+        />
+        <span v-if="errors.card_id" class="field-error">{{ errors.card_id }}</span>
+        <span v-if="!cards.length" class="sub-text">
+          設定の「口座・カード」で、楽天カードを登録してください。
+        </span>
       </div>
-      <p v-if="nameErrors.form" class="field-error" role="alert">{{ nameErrors.form }}</p>
+
+      <div class="field">
+        <span class="field-label">楽天カードの CSV ファイル</span>
+        <NUpload
+          :default-upload="false"
+          :file-list="fileList"
+          accept=".csv"
+          @update:file-list="onFileChange"
+        >
+          <NUploadDragger class="dropzone">
+            <span class="dropzone-icon" aria-hidden="true"><AppIcon name="file" :size="28" /></span>
+            <span class="dropzone-text">ここを押してファイルを選ぶ</span>
+            <span class="sub-text">または、CSV ファイルをここに置く（ドラッグ）</span>
+          </NUploadDragger>
+        </NUpload>
+        <span v-if="errors.file" class="field-error">{{ errors.file }}</span>
+      </div>
+
+      <NAlert v-if="errors.form" type="error" role="alert" class="alert">{{ errors.form }}</NAlert>
       <div class="form-buttons">
         <span />
-        <button type="submit" class="primary" :disabled="sending">保存</button>
+        <NButton
+          type="primary"
+          size="large"
+          class="main-button"
+          :disabled="!file || !cardId"
+          :loading="sending"
+          @click="load"
+        >
+          読み込む
+        </NButton>
       </div>
-    </form>
-  </BaseDialog>
+    </section>
 
-  <!-- 費目の一覧（追加・名前の変更） -->
-  <BaseDialog v-else-if="editorOpen" title="支出の費目" @close="editorOpen = false">
-    <ul class="list">
-      <li v-for="c in categories" :key="c.id" class="editor-row">
-        <span>{{ c.name }}</span>
-        <button type="button" :aria-label="`${c.name}の名前を変える`" @click="openName(c.id)">
-          ✎
-        </button>
-      </li>
-    </ul>
-    <button type="button" class="add-row" @click="openName(null)">＋ 費目を追加</button>
-    <p class="sub-text">
-      並び替え・削除は、設定の「選択肢」で行えます。ここで足した費目は、取り込みをやめても残ります。
-    </p>
-  </BaseDialog>
+    <section v-else class="tile">
+      <header class="tile-head">
+        <span class="icon" aria-hidden="true"><AppIcon name="check" /></span>
+        <h2 class="tile-title">内容を確認する</h2>
+        <NButton secondary class="head-button" @click="editorOpen = true">
+          <template #icon><AppIcon name="edit" /></template>
+          費目を編集
+        </NButton>
+      </header>
+
+      <!-- 件数のまとめ -->
+      <div class="stats">
+        <div class="stat">
+          <span class="stat-label">新しい明細</span>
+          <span class="stat-number">{{ rows.length }}<small>件</small></span>
+        </div>
+        <div class="stat">
+          <span class="stat-label">重複のため飛ばす</span>
+          <span class="stat-number">{{ preview?.skipped_count ?? 0 }}<small>件</small></span>
+        </div>
+        <div class="stat" :class="{ 'stat-alert': unclassified > 0 }">
+          <span class="stat-label">未分類</span>
+          <span class="stat-number">{{ unclassified }}<small>件</small></span>
+        </div>
+      </div>
+
+      <ul class="preview">
+        <li
+          v-for="(r, index) in rows"
+          :key="index"
+          class="preview-row"
+          :class="{ unclassified: r.category_id === 0 }"
+        >
+          <span class="date-box" :aria-label="shortDate(r.date)">
+            <span class="date-month">{{ monthLabel(r.date) }}</span>
+            <span class="date-day">{{ dayOf(r.date) }}</span>
+          </span>
+          <span class="preview-main">
+            <span class="payee">{{ r.payee }}</span>
+            <span v-if="r.memo" class="memo">{{ r.memo }}</span>
+          </span>
+          <span class="amount">{{ formatYen(r.amount) }}</span>
+          <div class="preview-category">
+            <NSelect
+              :value="r.category_id"
+              :options="rowCategoryOptions"
+              :status="r.category_id === 0 ? 'error' : undefined"
+              :aria-label="`${r.payee}の費目`"
+              @update:value="(v: number) => onCategoryChange(r, v)"
+            />
+            <NCheckbox v-if="canRemember(r)" v-model:checked="r.remember" class="remember">
+              このお店は次から自動でこの費目にする
+            </NCheckbox>
+          </div>
+        </li>
+      </ul>
+
+      <NAlert
+        v-for="c in conflicts"
+        :key="c.payee"
+        type="warning"
+        title="次から自動の費目が分かれています"
+        role="alert"
+        class="conflict"
+      >
+        <p>{{ c.payee }}：{{ c.choices.map((x) => `${x.name}（${x.count}件）`).join('・') }}</p>
+        <p>次からどれにしますか？</p>
+        <div class="conflict-choices">
+          <NButton
+            v-for="x in c.choices"
+            :key="x.category_id"
+            @click="resolveConflict(c.payee, x.category_id)"
+          >
+            {{ x.name }}
+          </NButton>
+          <NButton tertiary @click="resolveConflict(c.payee, 0)">今回は覚えない</NButton>
+        </div>
+        <p class="sub-text">今回の明細の費目は、それぞれ選んだまま取り込みます。</p>
+      </NAlert>
+
+      <NAlert v-if="errors.rows" type="error" role="alert" class="alert">{{ errors.rows }}</NAlert>
+      <NAlert v-if="errors.items" type="error" role="alert" class="alert">{{
+        errors.items
+      }}</NAlert>
+      <NAlert v-if="errors.form" type="error" role="alert" class="alert">{{ errors.form }}</NAlert>
+      <div class="form-buttons">
+        <NButton size="large" :disabled="sending" @click="cancel">やめる</NButton>
+        <NButton
+          type="primary"
+          size="large"
+          class="main-button"
+          :disabled="!rows.length"
+          :loading="sending"
+          @click="importRows"
+        >
+          <NTag v-if="rows.length" size="small" round :bordered="false" class="button-count">
+            {{ rows.length }}件
+          </NTag>
+          取り込む
+        </NButton>
+      </div>
+    </section>
+
+    <!-- 費目の名前を入れる窓（追加・名前の変更）。費目の一覧の上に重ねて出す -->
+    <BaseDialog
+      v-if="nameDialog"
+      :title="nameDialog.id ? '費目の名前を変える' : '支出の費目を追加'"
+      @close="nameDialog = null"
+    >
+      <form novalidate @submit.prevent="saveName" @keydown.enter="preventImeEnter">
+        <div class="field">
+          <label for="csv-category-name">名前</label>
+          <NInput
+            v-model:value="nameText"
+            size="large"
+            :status="nameErrors.name ? 'error' : undefined"
+            :input-props="{ id: 'csv-category-name' }"
+          />
+          <span v-if="nameErrors.name" class="field-error">{{ nameErrors.name }}</span>
+        </div>
+        <NAlert v-if="nameErrors.form" type="error" role="alert">{{ nameErrors.form }}</NAlert>
+        <div class="form-buttons">
+          <span />
+          <NButton
+            type="primary"
+            size="large"
+            attr-type="submit"
+            class="main-button"
+            :loading="sending"
+            :disabled="sending"
+          >
+            保存
+          </NButton>
+        </div>
+      </form>
+    </BaseDialog>
+
+    <!-- 費目の一覧（追加・名前の変更） -->
+    <BaseDialog v-else-if="editorOpen" title="支出の費目" @close="editorOpen = false">
+      <ul class="editor-list">
+        <li v-for="c in categories" :key="c.id" class="editor-row">
+          <span>{{ c.name }}</span>
+          <NButton
+            quaternary
+            circle
+            size="large"
+            :aria-label="`${c.name}の名前を変える`"
+            @click="openName(c.id)"
+          >
+            <template #icon><AppIcon name="edit" /></template>
+          </NButton>
+        </li>
+      </ul>
+      <NButton dashed size="large" class="add-row" @click="openName(null)">
+        <template #icon><AppIcon name="plus" /></template>
+        費目を追加
+      </NButton>
+      <p class="sub-text">
+        並び替え・削除は、設定の「選択肢」で行えます。ここで足した費目は、取り込みをやめても残ります。
+      </p>
+    </BaseDialog>
+  </div>
 </template>
 
 <style scoped>
+.csv-import {
+  max-width: 880px;
+  font-variant-numeric: tabular-nums;
+}
+
 .back-link {
-  display: inline-flex;
-  align-items: center;
   min-height: 44px;
   margin-bottom: 8px;
 }
 
-.step-title {
-  margin: 0 0 16px;
-  font-size: 18px;
+.steps {
+  margin-bottom: 20px;
 }
 
-.step-header {
+/* ---- カード（ホームと同じ見た目） ---- */
+.tile {
+  padding: 20px;
+  border: 1px solid #e6eaf0;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow:
+    0 1px 2px rgba(16, 24, 40, 0.04),
+    0 4px 12px rgba(16, 24, 40, 0.06);
+}
+
+.tile-head {
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 8px;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 18px;
 }
 
+.tile-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: var(--color-primary-light);
+  color: var(--color-primary);
+}
+
+.head-button {
+  margin-left: auto;
+}
+
+.alert {
+  margin-top: 12px;
+}
+
+.main-button {
+  min-width: 140px;
+}
+
+/* ---- ① ファイルを置く枠 ---- */
+.dropzone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 28px 16px;
+}
+
+.dropzone-icon {
+  display: inline-flex;
+  margin-bottom: 4px;
+  color: var(--color-primary);
+}
+
+.dropzone-text {
+  color: var(--color-primary);
+  font-weight: 700;
+}
+
+/* ---- ② 件数のまとめ ---- */
+.stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: #f1f4f8;
+}
+
+.stat-label {
+  color: var(--color-sub);
+  font-size: 12px;
+}
+
+.stat-number {
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.stat-number small {
+  margin-left: 2px;
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.stat-alert {
+  background: #fdecec;
+  color: var(--color-danger);
+}
+
+.stat-alert .stat-label {
+  color: var(--color-danger);
+}
+
+/* ---- ② 明細の一覧 ---- */
+.preview {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid #eef1f5;
+}
+
+/* スマホ：日付・お店・金額を1行目に、費目を2行目に置く */
+.preview-row {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 12px 4px;
+  border-bottom: 1px solid #eef1f5;
+}
+
+.preview-category {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  grid-column: 1 / -1;
+}
+
+/* PC：費目も同じ行に並べる */
+@media (min-width: 768px) {
+  .preview-row {
+    grid-template-columns: auto 1fr 240px auto;
+  }
+
+  .preview-category {
+    grid-column: 3;
+    grid-row: 1;
+  }
+}
+
+.date-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 10px;
+  background: #f1f4f8;
+  line-height: 1.1;
+}
+
+.date-month {
+  color: var(--color-sub);
+  font-size: 10px;
+}
+
+.date-day {
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.unclassified .date-box {
+  background: #fdecec;
+}
+
+.preview-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.payee {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.memo {
+  color: var(--color-sub);
+  font-size: 13px;
+}
+
+.amount {
+  font-size: 16px;
+  font-weight: 700;
+  text-align: right;
+}
+
+.remember {
+  font-size: 13px;
+}
+
+/* ---- 食い違い ---- */
 .conflict {
-  margin: 12px 0;
-  padding: 12px;
-  border: 1px solid var(--color-danger);
-  border-radius: var(--radius);
+  margin-top: 12px;
 }
 
 .conflict p {
   margin: 0 0 8px;
-}
-
-.conflict-title {
-  color: var(--color-danger);
-  font-weight: 700;
 }
 
 .conflict-choices {
@@ -403,6 +731,21 @@ async function importRows(): Promise<void> {
   margin-bottom: 8px;
 }
 
+.button-count {
+  margin-right: 6px;
+  background: rgba(255, 255, 255, 0.2);
+  color: #fff;
+}
+
+/* ---- 費目の一覧の窓 ---- */
+.editor-list {
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+  border: 1px solid #e6eaf0;
+  border-radius: 10px;
+}
+
 .editor-row {
   display: flex;
   align-items: center;
@@ -410,58 +753,14 @@ async function importRows(): Promise<void> {
   gap: 8px;
   min-height: 52px;
   padding: 4px 8px 4px 16px;
-  border-bottom: 1px solid var(--color-border);
+  border-bottom: 1px solid #eef1f5;
 }
 
-.editor-row button {
-  width: 44px;
-  padding: 0;
+.editor-row:last-child {
+  border-bottom: none;
 }
 
 .add-row {
-  margin-top: 8px;
-  border-style: dashed;
-}
-
-.counts {
-  margin: 0 0 12px;
-}
-
-.preview {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.preview-row {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 12px 0;
-  border-bottom: 1px solid var(--color-border);
-}
-
-.preview-top {
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-select.unclassified {
-  border-color: var(--color-danger);
-  color: var(--color-danger);
-}
-
-.remember {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 14px;
-}
-
-.remember input {
-  min-height: auto;
-  width: 20px;
-  height: 20px;
+  margin-bottom: 8px;
 }
 </style>

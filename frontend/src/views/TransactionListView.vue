@@ -3,6 +3,8 @@
 // その月の収支をサーバー（API-01）から受け取り、
 // 絞り込み・並べ替え・支出先の合計は、受け取った中で画面が計算する（D-4 2-1）
 import { computed, onMounted, ref, watch } from 'vue'
+import { NAlert, NButton, NCheckbox, NEmpty, NInput, NSelect, NSpin, NTag } from 'naive-ui'
+import AppIcon from '@/components/AppIcon.vue'
 import KakeiboTabs from '@/components/KakeiboTabs.vue'
 import MemberSwitch from '@/components/MemberSwitch.vue'
 import MonthSwitcher from '@/components/MonthSwitcher.vue'
@@ -62,6 +64,17 @@ onMounted(async () => {
     // 読み込めなくても一覧は使える（絞り込みが「すべて」だけになる）
   }
 })
+
+// 選択欄（NSelect）の選択肢
+const categoryOptions = computed(() => [
+  { label: 'すべて', value: 0 },
+  ...categories.value.map((c) => ({ label: c.name, value: c.id })),
+])
+const sortOptions = [
+  { label: '日付', value: 'date' },
+  { label: '金額', value: 'amount' },
+  { label: '支出先', value: 'payee' },
+]
 
 const rows = computed(() => {
   const query = payeeQuery.value.trim()
@@ -165,6 +178,9 @@ function onSaved(date: string | null): void {
 }
 
 const shortDate = (date: string) => `${Number(date.slice(5, 7))}/${Number(date.slice(8))}`
+const dayOf = (date: string) => String(Number(date.slice(8)))
+// "2026-12-05" → "金"（日付の箱に、曜日を小さく出す）
+const weekdayOf = (date: string) => '日月火水木金土'[new Date(`${date}T00:00:00`).getDay()]
 /**
  * 費目の表示。費目が2つ以上なら、サーバーが計算した費目ごとの金額も出す（内訳）
  * 例：「食費 2,500円・日用品 2,500円」
@@ -178,199 +194,412 @@ const categoryText = (t: TransactionRecord) =>
 </script>
 
 <template>
-  <KakeiboTabs />
+  <div class="transactions">
+    <KakeiboTabs />
 
-  <div class="toolbar">
-    <MonthSwitcher />
-  </div>
-  <div class="toolbar">
-    <MemberSwitch />
-    <select v-model.number="categoryId" aria-label="費目で絞り込む">
-      <option :value="0">費目：すべて</option>
-      <option v-for="c in categories" :key="c.id" :value="c.id">{{ c.name }}</option>
-    </select>
-    <input
-      v-model="payeeQuery"
-      type="search"
-      placeholder="支出先で検索"
-      aria-label="支出先で検索"
-    />
-    <label class="sort">
-      並べ替え
-      <select v-model="sortKey">
-        <option value="date">日付</option>
-        <option value="amount">金額</option>
-        <option value="payee">支出先</option>
-      </select>
-    </label>
-  </div>
+    <!-- 上の段：月の切り替え（左）と CSV 取り込み（右） -->
+    <div class="head-row">
+      <MonthSwitcher />
+      <RouterLink v-slot="{ navigate }" to="/transactions/import" custom>
+        <NButton secondary size="large" @click="navigate">
+          <template #icon><AppIcon name="upload" /></template>
+          CSV 取り込み
+        </NButton>
+      </RouterLink>
+    </div>
 
-  <div v-if="payeeTotal" class="card payee-total">
-    「{{ payeeQuery.trim() }}」の合計 <strong>{{ formatYen(payeeTotal.amount) }}</strong>（{{
-      payeeTotal.count
-    }}件）
-  </div>
-
-  <p v-if="loading && !transactions.length" class="sub-text">読み込み中…</p>
-  <p v-else-if="loadError" class="field-error" role="alert">{{ loadError }}</p>
-  <template v-else-if="rows.length">
-    <label class="select-all">
-      <input type="checkbox" :checked="allSelected" @change="toggleAll" />
-      すべて選ぶ（表示中の {{ rows.length }}件）
-    </label>
-    <ul class="list">
-      <li v-for="t in rows" :key="t.id" class="select-row">
-        <label class="row-check">
-          <input
-            type="checkbox"
-            :checked="isSelected(t.id)"
-            :aria-label="`${shortDate(t.date)} ${t.payee || '支出先なし'}を選ぶ`"
-            @change="toggle(t.id)"
+    <!-- 絞り込み：名義・費目・支出先・並べ替え -->
+    <section class="filter-card" aria-label="絞り込み">
+      <MemberSwitch />
+      <div class="filter-fields">
+        <label class="filter-field">
+          <span class="filter-label">費目</span>
+          <NSelect
+            v-model:value="categoryId"
+            :options="categoryOptions"
+            size="large"
+            class="filter-select"
+            aria-label="費目で絞り込む"
           />
         </label>
-        <button type="button" class="list-row" @click="openEdit(t)">
-          <span class="row-main">
-            <span class="row-top">
-              <span class="date">{{ shortDate(t.date) }}</span>
-              <span class="payee">{{ t.payee || '（支出先なし）' }}</span>
-              <span v-if="t.source !== 'manual'" class="badge">{{ sourceLabels[t.source] }}</span>
-            </span>
-            <span class="sub-text">{{ categoryText(t) }} ・ {{ t.payment_label }}</span>
-          </span>
-          <span
-            class="amount"
-            :class="{
-              income: t.kind === 'income',
-              'danger-text': t.kind === 'expense' && t.amount < 0,
-            }"
+        <label class="filter-field filter-search">
+          <span class="filter-label">支出先</span>
+          <NInput
+            v-model:value="payeeQuery"
+            size="large"
+            clearable
+            placeholder="支出先で検索"
+            :input-props="{ type: 'search', 'aria-label': '支出先で検索' }"
           >
-            {{ t.kind === 'income' ? '+' : '' }}{{ formatYen(t.amount) }}
-          </span>
-        </button>
-      </li>
-    </ul>
-  </template>
-  <div v-else class="card empty">
-    <p>この条件に合う収支はありません。</p>
-    <button type="button" class="primary" @click="openNew">＋ 追加する</button>
-  </div>
+            <template #prefix><AppIcon name="search" :size="18" class="search-icon" /></template>
+          </NInput>
+        </label>
+        <label class="filter-field">
+          <span class="filter-label">並べ替え</span>
+          <NSelect
+            v-model:value="sortKey"
+            :options="sortOptions"
+            size="large"
+            class="filter-select"
+            aria-label="並べ替え"
+          />
+        </label>
+      </div>
+    </section>
 
-  <div class="bottom-actions">
-    <RouterLink to="/transactions/import" class="button csv-link">CSV 取り込み</RouterLink>
-  </div>
+    <!-- 支出先で絞り込んだときの合計（F-31） -->
+    <div v-if="payeeTotal" class="payee-total" role="status">
+      <span class="payee-total-label">「{{ payeeQuery.trim() }}」の支出の合計</span>
+      <span class="payee-total-amount">{{ formatYen(payeeTotal.amount) }}</span>
+      <NTag round size="small" :bordered="false">{{ payeeTotal.count }}件</NTag>
+    </div>
 
-  <!-- 1件以上選んだら、画面の下に出す（収支を追加する＋ボタンの代わり） -->
-  <div v-if="selectedIds.length" class="card selection-bar" role="region" aria-label="選んだ収支">
-    <span>{{ selectedIds.length }}件を選択中</span>
-    <span class="selection-buttons">
-      <button type="button" :disabled="deleting" @click="selectedIds = []">選択をやめる</button>
-      <button type="button" class="danger" :disabled="deleting" @click="deleteSelected">
-        まとめて削除
-      </button>
-    </span>
-  </div>
-  <button v-else type="button" class="fab" aria-label="収支を追加" @click="openNew">＋</button>
+    <NAlert v-if="loadError" type="error" class="alert" role="alert">{{ loadError }}</NAlert>
 
-  <TransactionFormDialog
-    v-if="dialogOpen"
-    :transaction="editing"
-    @close="dialogOpen = false"
-    @saved="onSaved"
-  />
+    <section class="list-card" aria-label="収支の一覧">
+      <div v-if="loading && !transactions.length" class="loading">
+        <NSpin size="small" />
+        <span>読み込み中…</span>
+      </div>
+      <template v-else-if="!loadError && rows.length">
+        <div class="list-head">
+          <NCheckbox
+            :checked="allSelected"
+            size="large"
+            class="select-all"
+            @update:checked="toggleAll"
+          >
+            すべて選ぶ
+          </NCheckbox>
+          <span class="count">表示中 {{ rows.length }}件</span>
+        </div>
+        <ul class="tx-list">
+          <li v-for="t in rows" :key="t.id" class="tx-item" :class="{ selected: isSelected(t.id) }">
+            <!-- チェックボックスは、指で押しやすいよう 44px の幅を取る -->
+            <NCheckbox
+              :checked="isSelected(t.id)"
+              size="large"
+              class="row-check"
+              :aria-label="`${shortDate(t.date)} ${t.payee || '支出先なし'}を選ぶ`"
+              @update:checked="toggle(t.id)"
+            />
+            <button type="button" class="tx-row" @click="openEdit(t)">
+              <span class="date-box" :aria-label="shortDate(t.date)">
+                <span class="date-day">{{ dayOf(t.date) }}</span>
+                <span class="date-week">{{ weekdayOf(t.date) }}</span>
+              </span>
+              <span class="tx-main">
+                <span class="tx-top">
+                  <span class="payee">{{ t.payee || '（支出先なし）' }}</span>
+                  <NTag
+                    v-if="t.source !== 'manual'"
+                    size="small"
+                    round
+                    :bordered="false"
+                    type="info"
+                    class="source-tag"
+                    >{{ sourceLabels[t.source] }}</NTag
+                  >
+                </span>
+                <span class="tx-sub">{{ categoryText(t) }} ・ {{ t.payment_label }}</span>
+              </span>
+              <span
+                class="amount"
+                :class="{
+                  income: t.kind === 'income',
+                  'danger-text': t.kind === 'expense' && t.amount < 0,
+                }"
+              >
+                {{ t.kind === 'income' ? '+' : '' }}{{ formatYen(t.amount) }}
+              </span>
+            </button>
+          </li>
+        </ul>
+      </template>
+      <div v-else-if="!loadError" class="empty">
+        <NEmpty description="この条件に合う収支はありません。">
+          <template #extra>
+            <NButton type="primary" size="large" @click="openNew">
+              <template #icon><AppIcon name="plus" /></template>
+              追加する
+            </NButton>
+          </template>
+        </NEmpty>
+      </div>
+    </section>
+
+    <!-- 1件以上選んだら、画面の下に出す（収支を追加する＋ボタンの代わり） -->
+    <div v-if="selectedIds.length" class="selection-bar" role="region" aria-label="選んだ収支">
+      <span class="selection-count">{{ selectedIds.length }}件を選択中</span>
+      <span class="selection-buttons">
+        <NButton size="large" ghost color="#ffffff" :disabled="deleting" @click="selectedIds = []">
+          選択をやめる
+        </NButton>
+        <NButton type="error" size="large" :loading="deleting" @click="deleteSelected">
+          まとめて削除
+        </NButton>
+      </span>
+    </div>
+    <button v-else type="button" class="fab" aria-label="収支を追加" @click="openNew">
+      <AppIcon name="plus" :size="28" />
+    </button>
+
+    <TransactionFormDialog
+      v-if="dialogOpen"
+      :transaction="editing"
+      @close="dialogOpen = false"
+      @saved="onSaved"
+    />
+  </div>
 </template>
 
 <style scoped>
-.sort {
-  display: inline-flex;
+.transactions {
+  font-variant-numeric: tabular-nums; /* 数字の幅をそろえて、金額の桁が縦にそろうようにする */
+  padding-bottom: 88px; /* 右下の＋ボタンに、いちばん下の行が隠れないように */
+}
+
+/* ---- 上の段 ---- */
+.head-row {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  font-size: 14px;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
 }
 
-.payee-total {
-  margin-bottom: 12px;
+/* ---- カード（ホームと同じ見た目） ---- */
+.filter-card,
+.list-card {
+  border: 1px solid #e6eaf0;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow:
+    0 1px 2px rgba(16, 24, 40, 0.04),
+    0 4px 12px rgba(16, 24, 40, 0.06);
 }
 
-.row-main {
+/* ---- 絞り込み ---- */
+.filter-card {
   display: flex;
   flex-direction: column;
+  gap: 14px;
+  padding: 16px 20px;
+  margin-bottom: 16px;
+}
+
+.filter-fields {
+  display: grid;
+  gap: 12px;
+}
+
+.filter-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
   min-width: 0;
 }
 
-.row-top {
+.filter-label {
+  color: var(--color-sub);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.search-icon {
+  color: var(--color-sub);
+}
+
+/* PC：費目・支出先・並べ替えを横に並べる（支出先を広めに） */
+@media (min-width: 768px) {
+  .filter-fields {
+    grid-template-columns: 200px 1fr 160px;
+  }
+}
+
+/* ---- 支出先の合計 ---- */
+.payee-total {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 14px 20px;
+  margin-bottom: 16px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #2f5d8a 0%, #1f3f63 100%);
+  color: #fff;
+}
+
+.payee-total-label {
+  font-size: 14px;
+  opacity: 0.85;
+}
+
+.payee-total-amount {
+  font-size: 22px;
+  font-weight: 700;
+}
+
+.alert {
+  margin-bottom: 16px;
+}
+
+/* ---- 一覧 ---- */
+.list-card {
+  overflow: hidden;
+}
+
+.loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 32px;
+  color: var(--color-sub);
+}
+
+.list-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 48px;
+  padding: 0 20px 0 0;
+  border-bottom: 1px solid #e6eaf0;
+  background: #f8fafc;
+}
+
+.select-all {
+  align-self: stretch;
+  align-items: center;
+  padding-left: 12px;
+  font-size: 14px;
+}
+
+.count {
+  color: var(--color-sub);
+  font-size: 13px;
+}
+
+.tx-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tx-item {
+  display: flex;
+  align-items: stretch;
+  border-bottom: 1px solid #eef1f5;
+  transition: background-color 0.15s;
+}
+
+.tx-item:last-child {
+  border-bottom: none;
+}
+
+.tx-item:hover {
+  background: #f8fafc;
+}
+
+.tx-item.selected {
+  background: var(--color-primary-light);
+}
+
+/* チェックボックスは、指で押しやすいよう 44px の幅を取る */
+.row-check {
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  padding-left: 8px;
+}
+
+.tx-row {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  min-height: 64px;
+  padding: 10px 20px 10px 8px;
+  border: none;
+  border-radius: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+}
+
+/* 日付の箱（日にちを大きく、曜日を小さく） */
+.date-box {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 10px;
+  background: #f1f4f8;
+  line-height: 1.1;
+}
+
+.date-day {
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.date-week {
+  color: var(--color-sub);
+  font-size: 11px;
+}
+
+.tx-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.tx-top {
   display: flex;
   align-items: center;
   gap: 8px;
-}
-
-.date {
-  color: var(--color-sub);
-  font-size: 14px;
-  min-width: 40px;
+  min-width: 0;
 }
 
 .payee {
   overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.source-tag {
+  flex: none;
+}
+
+.tx-sub {
+  overflow: hidden;
+  color: var(--color-sub);
+  font-size: 13px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .amount {
-  flex-shrink: 0;
+  flex: none;
+  font-size: 17px;
   font-weight: 700;
 }
 
 .empty {
-  text-align: center;
+  padding: 40px 16px;
 }
 
-.bottom-actions {
-  margin: 16px 0 88px;
-}
-
-.select-all {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 44px;
-  margin-bottom: 4px;
-  font-size: 14px;
-}
-
-.select-all input,
-.row-check input {
-  width: 20px;
-  height: 20px;
-  min-height: auto;
-}
-
-.select-row {
-  display: flex;
-  align-items: stretch;
-  border-bottom: 1px solid var(--color-border);
-}
-
-.select-row:last-child {
-  border-bottom: none;
-}
-
-.select-row .list-row {
-  flex: 1;
-  min-width: 0;
-  border-bottom: none;
-}
-
-/* チェックボックスは、指で押しやすいよう 44px の幅を取る */
-.row-check {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 44px;
-  flex-shrink: 0;
-  padding-left: 8px;
-  cursor: pointer;
-}
-
+/* ---- 選んだときの帯（画面の下に張り付く） ---- */
 .selection-bar {
   position: sticky;
   bottom: 16px;
@@ -379,9 +608,17 @@ const categoryText = (t: TransactionRecord) =>
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 8px 12px;
   margin-top: 16px;
-  box-shadow: 0 4px 16px rgb(0 0 0 / 15%);
+  padding: 12px 16px 12px 20px;
+  border-radius: 14px;
+  background: #1f3f63;
+  color: #fff;
+  box-shadow: 0 8px 24px rgba(16, 24, 40, 0.25);
+}
+
+.selection-count {
+  font-weight: 700;
 }
 
 .selection-buttons {
@@ -389,9 +626,19 @@ const categoryText = (t: TransactionRecord) =>
   gap: 8px;
 }
 
-.csv-link {
+/* ---- 右下の＋ボタン ---- */
+.fab {
   display: inline-flex;
   align-items: center;
-  text-decoration: none;
+  justify-content: center;
+  box-shadow: 0 6px 16px rgba(47, 93, 138, 0.4);
+  transition:
+    transform 0.15s,
+    background-color 0.15s;
+}
+
+.fab:hover {
+  background: var(--color-primary-dark);
+  transform: translateY(-2px);
 }
 </style>
