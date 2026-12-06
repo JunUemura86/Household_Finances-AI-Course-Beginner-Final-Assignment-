@@ -1,0 +1,47 @@
+# AWS 用：Rails を本番モードで動かす箱の作り方（D-9 3-3）
+# 自宅用は backend/Dockerfile。こちらは docker-compose.aws.yml から使う
+# 箱に入れないものは Dockerfile.aws.dockerignore に書いてある
+
+# ---------------------------------------------------------------
+# 1段目：画面のファイルを作る（webpack。自宅と同じ Node の番号：D-7 3-1）
+# ---------------------------------------------------------------
+FROM node:26.13.0-slim AS frontend
+
+WORKDIR /src/frontend
+
+# 先に道具の一覧だけを入れて道具を入れる（一覧が変わらなければ、次から入れ直さずに済む）
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci
+
+# 画面のファイルは ../backend/public/ に出る（D-7 1-4）
+COPY frontend/ ./
+RUN mkdir -p ../backend/public && npm run build
+
+# ---------------------------------------------------------------
+# 2段目：Rails を動かす箱（本番モード）
+# ---------------------------------------------------------------
+FROM ruby:4.0.10-slim
+
+# Rails と MySQL につなぐ道具（mysql2）を入れるのに必要な部品（自宅用と同じ）
+RUN apt-get update -qq \
+  && apt-get install -y --no-install-recommends \
+    build-essential git pkg-config libyaml-dev default-libmysqlclient-dev default-mysql-client \
+  && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+
+# 本番モードで動かし、開発・テストだけで使う道具（rubocop・brakeman など）は入れない
+ENV RAILS_ENV=production \
+    BUNDLE_WITHOUT=development:test
+
+COPY backend/Gemfile backend/Gemfile.lock ./
+RUN bundle install
+
+COPY backend/ ./
+# 1段目で作った画面のファイルを、Rails が届ける場所（public/）に入れる
+COPY --from=frontend /src/backend/public/ ./public/
+
+EXPOSE 3000
+
+# 前回の停止で残ったファイルを消し、テーブルを最新にしてから起動する（自宅用と同じ）
+CMD ["bash", "-c", "rm -f tmp/pids/server.pid && bin/rails db:prepare && bin/rails server -b 0.0.0.0 -p 3000"]

@@ -28,7 +28,8 @@ Rails.application.configure do
   config.force_ssl = true
 
   # Skip http-to-https redirect for the default health check endpoint.
-  # config.ssl_options = { redirect: { exclude: ->(request) { request.path == "/up" } } }
+  # 箱の中から動いているかを確かめる（/up）ときは、HTTPS に切り替えない
+  config.ssl_options = { redirect: { exclude: ->(request) { request.path == "/up" } } }
 
   # Log to STDOUT with the current request id as a default log tag.
   config.log_tags = [ :request_id ]
@@ -43,8 +44,9 @@ Rails.application.configure do
   # Don't log any deprecations.
   config.active_support.report_deprecations = false
 
-  # Replace the default in-process memory cache store with a durable alternative.
-  config.cache_store = :solid_cache_store
+  # キャッシュ（一時的に覚えておく場所）は、自宅（開発）と同じくメモリに置く。
+  # アプリの中でキャッシュを使っていないので、キャッシュ用の別のデータベースは作らない（D-9 3）
+  config.cache_store = :memory_store
 
   # Replace the default in-process and non-durable queuing backend for Active Job.
   config.active_job.queue_adapter = :solid_queue
@@ -55,7 +57,8 @@ Rails.application.configure do
   # config.action_mailer.raise_delivery_errors = false
 
   # Set host to be used by links generated in mailer templates.
-  config.action_mailer.default_url_options = { host: "example.com" }
+  # アプリのアドレス（例：13-112-45-6.nip.io）は .env の APP_DOMAIN から読む（D-9 2-3）
+  config.action_mailer.default_url_options = { host: ENV.fetch("APP_DOMAIN", "localhost") }
 
   # Specify outgoing SMTP server. Remember to add smtp/* credentials via bin/rails credentials:edit.
   # config.action_mailer.smtp_settings = {
@@ -76,12 +79,11 @@ Rails.application.configure do
   # Only use :id for inspections in production.
   config.active_record.attributes_for_inspect = [ :id ]
 
-  # Enable DNS rebinding protection and other `Host` header attacks.
-  # config.hosts = [
-  #   "example.com",     # Allow requests from example.com
-  #   /.*\.example\.com/ # Allow requests from subdomains like `www.example.com`
-  # ]
-  #
-  # Skip DNS rebinding protection for the default health check endpoint.
-  # config.host_authorization = { exclude: ->(request) { request.path == "/up" } }
+  # 決まったアドレス（.env の APP_DOMAIN）あての依頼だけを受け付ける。
+  # ほかの名前を名乗った依頼を断り、なりすましの攻撃を防ぐため
+  if ENV["APP_DOMAIN"].present?
+    config.hosts = [ ENV["APP_DOMAIN"] ]
+    # 動いているかの確認（/up）は、箱の中から名前なしで呼ぶので、確かめない
+    config.host_authorization = { exclude: ->(request) { request.path == "/up" } }
+  end
 end

@@ -1,0 +1,68 @@
+# AWS 用：Rails（app）・nginx・certbot をまとめて起動する設定（D-9 3-3、D-7 1-1）
+# MySQL は RDS を使うので、ここでは起動しない
+# 使い方：README の「AWS に載せる」。EC2 の中で、AWS 用の .env を置いてから
+#   docker compose -f docker-compose.aws.yml up -d --build
+
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile.aws
+    env_file: .env
+    environment:
+      # 毎朝の処理（Solid Queue）を、Rails と同じ箱（Puma）の中で動かす（D-6 1、自宅と同じ）
+      SOLID_QUEUE_IN_PUMA: "true"
+      # ダミーデータなのでバックアップはしない（D-9 3-5）
+      BACKUP_ENABLED: "false"
+      # 送るはずだったメールは、送らずにログに残す（D-9 3-5）
+      MAIL_ENABLED: "false"
+      # ログインの入館証（Cookie）を HTTPS のときだけ送る（D-9 2-4）
+      APP_HTTPS: "true"
+    volumes:
+      # 保険の PDF（ダミー）は EC2 のディスクに保存する。EC2 を消すと一緒に消える（D-9 3-5）
+      - storage:/app/storage
+    # インターネットには開けない。nginx からだけ使う
+    expose:
+      - "3000"
+    restart: unless-stopped
+
+  nginx:
+    image: nginx:1.30.8-alpine
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN:?.env に APP_DOMAIN を書いてください}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      # 証明書の有無で、HTTP だけの設定と HTTPS の設定を選ぶ手順（nginx の標準の手順より前に動く）
+      - ./nginx/choose-site.sh:/docker-entrypoint.d/19-choose-site.sh:ro
+      - ./nginx/http-only.conf.template:/etc/nginx/site-templates/http-only.conf.template:ro
+      - ./nginx/https.conf.template:/etc/nginx/site-templates/https.conf.template:ro
+      - certbot-conf:/etc/letsencrypt:ro
+      - certbot-www:/var/www/certbot:ro
+    # 12時間ごとに設定を読み込み直す。certbot が証明書を取り直したら、それを使い始めるため（D-9 2-2）
+    entrypoint:
+      - /bin/sh
+      - -c
+      - (while :; do sleep 12h; nginx -s reload; done) & exec /docker-entrypoint.sh nginx -g 'daemon off;'
+    depends_on:
+      - app
+    restart: unless-stopped
+
+  certbot:
+    image: certbot/certbot:v5.10.0
+    volumes:
+      - certbot-conf:/etc/letsencrypt
+      - certbot-www:/var/www/certbot
+    # 12時間ごとに証明書の期限を確かめ、近ければ取り直す（D-9 2-2）
+    # 最初の1回は README の手順で、手で取る
+    entrypoint:
+      - /bin/sh
+      - -c
+      - trap exit TERM; while :; do certbot renew --webroot -w /var/www/certbot --quiet; sleep 12h & wait $${!}; done
+    restart: unless-stopped
+
+volumes:
+  storage:
+  certbot-conf:
+  certbot-www:
