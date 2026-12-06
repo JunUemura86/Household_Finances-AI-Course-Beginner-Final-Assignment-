@@ -2,6 +2,7 @@
 // 固定費の追加・編集（SC-07 の上に重ねて表示）（F-07、D-4 2-5）
 // 入力の確かめはサーバーが行い、間違いは項目の横に出す（D-4 1-5）
 import { computed, onMounted, reactive, ref } from 'vue'
+import { NAlert, NButton, NDatePicker, NInput, NRadioButton, NRadioGroup, NSelect } from 'naive-ui'
 import BaseDialog from '@/components/BaseDialog.vue'
 import { confirmDialog } from '@/components/useConfirm'
 import { showToast } from '@/components/useToast'
@@ -17,8 +18,7 @@ import { fetchAccounts, fetchCategories } from '@/api/settings'
 import type { Account, Category } from '@/types/models'
 import { monthOf, today } from '@/utils/date'
 import { preventImeEnter } from '@/utils/ime'
-import { parseInteger } from '@/utils/number'
-import { vHalfWidthNumber } from '@/components/halfWidthNumber'
+import { parseInteger, toHalfWidthNumber } from '@/utils/number'
 
 const props = defineProps<{ recurring: RecurringRecord | null }>()
 const emit = defineEmits<{ close: []; saved: [] }>()
@@ -72,6 +72,22 @@ const accountOptions = computed(() => {
   }
   return options
 })
+
+// 選択欄（NSelect）の選択肢。まだ選んでいない（0）ときは null を渡して「選ぶ」の案内を出す
+const categorySelectOptions = computed(() =>
+  categoryOptions.value.map((c) => ({ label: c.name, value: c.id })),
+)
+const accountSelectOptions = computed(() =>
+  accountOptions.value.map((a) => ({ label: a.label, value: a.id })),
+)
+
+/** 数字の欄から離れたときに、全角の数字を半角に書き換える（入力中は日本語入力の変換を邪魔しないよう書き換えない） */
+function toHalfWidth(key: 'amountText' | 'cycleMonthsText' | 'payDayText'): void {
+  form[key] = toHalfWidthNumber(form[key])
+}
+
+// 間違いがある欄は、枠を赤くする
+const statusOf = (key: string) => (errors.value[key] ? 'error' : undefined)
 
 /** 空なら null、数として読めればその数、読めなければ入力した文字のまま（サーバーに間違いを返してもらう） */
 const toNumber = (text: string): number | string | null =>
@@ -138,64 +154,81 @@ async function remove(): Promise<void> {
 
 <template>
   <BaseDialog :title="recurring ? '固定費を編集' : '固定費を追加'" @close="emit('close')">
-    <form novalidate @submit.prevent="save" @keydown.enter="preventImeEnter">
+    <form novalidate class="rc-form" @submit.prevent="save" @keydown.enter="preventImeEnter">
       <div class="field">
         <label for="rc-name">名前</label>
-        <input id="rc-name" v-model="form.name" type="text" placeholder="例：電気代" />
+        <NInput
+          v-model:value="form.name"
+          size="large"
+          placeholder="例：電気代"
+          :status="statusOf('name')"
+          :input-props="{ id: 'rc-name' }"
+        />
         <span v-if="errors.name" class="field-error">{{ errors.name }}</span>
       </div>
 
       <div class="field">
-        <label for="rc-amount">金額（円）</label>
-        <input
-          id="rc-amount"
-          v-model="form.amountText"
-          v-half-width-number
-          type="text"
-          inputmode="numeric"
-        />
+        <label for="rc-amount">金額</label>
+        <NInput
+          v-model:value="form.amountText"
+          size="large"
+          class="number-input amount-input"
+          :status="statusOf('amount')"
+          :input-props="{ id: 'rc-amount', inputmode: 'numeric' }"
+          @blur="toHalfWidth('amountText')"
+        >
+          <template #suffix>円</template>
+        </NInput>
         <span v-if="errors.amount" class="field-error">{{ errors.amount }}</span>
       </div>
 
-      <div class="field">
-        <label for="rc-category">費目</label>
-        <select id="rc-category" v-model.number="form.category_id">
-          <option :value="0" disabled>選ぶ</option>
-          <option v-for="c in categoryOptions" :key="c.id" :value="c.id">{{ c.name }}</option>
-        </select>
-        <span v-if="errors.category" class="field-error">{{ errors.category }}</span>
+      <div class="two-columns">
+        <div class="field">
+          <span id="rc-category-label" class="field-label">費目</span>
+          <NSelect
+            :value="form.category_id || null"
+            :options="categorySelectOptions"
+            size="large"
+            placeholder="選ぶ"
+            :status="statusOf('category')"
+            aria-labelledby="rc-category-label"
+            @update:value="(v: number | null) => (form.category_id = v ?? 0)"
+          />
+          <span v-if="errors.category" class="field-error">{{ errors.category }}</span>
+        </div>
+
+        <div class="field">
+          <span id="rc-account-label" class="field-label">引き落とし口座</span>
+          <NSelect
+            :value="form.account_id || null"
+            :options="accountSelectOptions"
+            size="large"
+            placeholder="選ぶ"
+            :status="statusOf('account')"
+            aria-labelledby="rc-account-label"
+            @update:value="(v: number | null) => (form.account_id = v ?? 0)"
+          />
+          <span v-if="errors.account" class="field-error">{{ errors.account }}</span>
+        </div>
       </div>
 
       <div class="field">
-        <label for="rc-account">引き落とし口座</label>
-        <select id="rc-account" v-model.number="form.account_id">
-          <option :value="0" disabled>選ぶ</option>
-          <option v-for="a in accountOptions" :key="a.id" :value="a.id">
-            {{ a.label }}
-          </option>
-        </select>
-        <span v-if="errors.account" class="field-error">{{ errors.account }}</span>
-      </div>
-
-      <div class="field">
-        <label for="rc-cycle">周期</label>
-        <div class="inline">
-          <select id="rc-cycle" v-model="form.cycle">
-            <option value="1">毎月</option>
-            <option value="12">毎年</option>
-            <option value="n">〇か月ごと</option>
-          </select>
-          <template v-if="form.cycle === 'n'">
-            <input
-              v-model="form.cycleMonthsText"
-              v-half-width-number
-              type="text"
-              inputmode="numeric"
-              class="short"
-              aria-label="何か月ごとか"
-            />
-            か月ごと
-          </template>
+        <span class="field-label">周期</span>
+        <NRadioGroup v-model:value="form.cycle" size="large" class="cycle-switch" aria-label="周期">
+          <NRadioButton value="1">毎月</NRadioButton>
+          <NRadioButton value="12">毎年</NRadioButton>
+          <NRadioButton value="n">〇か月ごと</NRadioButton>
+        </NRadioGroup>
+        <div v-if="form.cycle === 'n'" class="inline">
+          <NInput
+            v-model:value="form.cycleMonthsText"
+            size="large"
+            class="number-input short"
+            :status="statusOf('cycle')"
+            :input-props="{ inputmode: 'numeric', 'aria-label': '何か月ごとか' }"
+            @blur="toHalfWidth('cycleMonthsText')"
+          />
+          か月ごと
         </div>
         <span v-if="errors.cycle" class="field-error">{{ errors.cycle }}</span>
       </div>
@@ -203,13 +236,13 @@ async function remove(): Promise<void> {
       <div class="field">
         <label for="rc-day">支払い日</label>
         <div class="inline">
-          <input
-            id="rc-day"
-            v-model="form.payDayText"
-            v-half-width-number
-            type="text"
-            inputmode="numeric"
-            class="short"
+          <NInput
+            v-model:value="form.payDayText"
+            size="large"
+            class="number-input short"
+            :status="statusOf('payDay')"
+            :input-props="{ id: 'rc-day', inputmode: 'numeric' }"
+            @blur="toHalfWidth('payDayText')"
           />
           日
         </div>
@@ -217,38 +250,121 @@ async function remove(): Promise<void> {
         <span v-if="errors.payDay" class="field-error">{{ errors.payDay }}</span>
       </div>
 
-      <div class="field">
-        <label for="rc-start">開始月</label>
-        <input id="rc-start" v-model="form.start_month" type="month" />
-        <span v-if="errors.start" class="field-error">{{ errors.start }}</span>
+      <div class="two-columns">
+        <div class="field">
+          <label for="rc-start">開始月</label>
+          <NDatePicker
+            v-model:formatted-value="form.start_month"
+            type="month"
+            value-format="yyyy-MM"
+            format="yyyy年M月"
+            size="large"
+            input-readonly
+            :status="statusOf('start')"
+            :input-props="{ id: 'rc-start' }"
+          />
+          <span v-if="errors.start" class="field-error">{{ errors.start }}</span>
+        </div>
+
+        <div class="field">
+          <label for="rc-end">終了月（空なら終わりなし）</label>
+          <NDatePicker
+            :formatted-value="form.end_month || null"
+            type="month"
+            value-format="yyyy-MM"
+            format="yyyy年M月"
+            size="large"
+            input-readonly
+            clearable
+            placeholder="終わりなし"
+            :status="statusOf('end')"
+            :input-props="{ id: 'rc-end' }"
+            @update:formatted-value="(v: string | null) => (form.end_month = v ?? '')"
+          />
+          <span v-if="errors.end" class="field-error">{{ errors.end }}</span>
+        </div>
       </div>
 
-      <div class="field">
-        <label for="rc-end">終了月（空なら終わりなし）</label>
-        <input id="rc-end" v-model="form.end_month" type="month" />
-        <span v-if="errors.end" class="field-error">{{ errors.end }}</span>
-      </div>
-
-      <p v-if="errors.form" class="field-error" role="alert">{{ errors.form }}</p>
+      <NAlert v-if="errors.form" type="error" role="alert" class="form-error">{{
+        errors.form
+      }}</NAlert>
       <div class="form-buttons">
-        <button v-if="recurring" type="button" class="danger" :disabled="sending" @click="remove">
+        <NButton
+          v-if="recurring"
+          type="error"
+          secondary
+          size="large"
+          :disabled="sending"
+          @click="remove"
+        >
           削除
-        </button>
+        </NButton>
         <span v-else />
-        <button type="submit" class="primary" :disabled="sending || loading">保存</button>
+        <NButton
+          type="primary"
+          size="large"
+          attr-type="submit"
+          class="save-button"
+          :loading="sending"
+          :disabled="sending || loading"
+        >
+          保存
+        </NButton>
       </div>
     </form>
   </BaseDialog>
 </template>
 
 <style scoped>
+.rc-form {
+  font-variant-numeric: tabular-nums;
+}
+
+/* 費目と口座、開始月と終了月：PC では横に2つ並べる */
+.two-columns {
+  display: grid;
+  gap: 0 12px;
+}
+
+@media (min-width: 560px) {
+  .two-columns {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.cycle-switch {
+  display: flex;
+}
+
+.cycle-switch :deep(.n-radio-button) {
+  flex: 1;
+  text-align: center;
+}
+
 .inline {
   display: flex;
   align-items: center;
   gap: 8px;
+  margin-top: 4px;
+}
+
+.number-input :deep(input) {
+  text-align: right;
+}
+
+.amount-input :deep(input) {
+  font-weight: 700;
 }
 
 .short {
-  width: 80px;
+  width: 96px;
+}
+
+.form-error {
+  margin-top: 8px;
+}
+
+.save-button {
+  min-width: 120px;
 }
 </style>
