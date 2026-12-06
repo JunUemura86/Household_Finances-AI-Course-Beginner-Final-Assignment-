@@ -24,12 +24,19 @@ services:
     env_file: .env
     environment:
       DB_HOST: db
+      # 毎朝の処理（Solid Queue）を、Rails と同じ箱（Puma）の中で動かす（D-6 1）
+      SOLID_QUEUE_IN_PUMA: "true"
+      # バックアップ先（NF-21、D-6 2-3）。.env に BACKUP_DIR があるときだけバックアップする
+      BACKUP_ENABLED: "${BACKUP_DIR:+true}"
     ports:
       # スマホからは http://（Mac の名前）.local:3000 で開く（D-2）
       - "3000:3000"
     volumes:
       # プログラムを直したら、箱を作り直さずにすぐ反映されるようにする
       - ./backend:/app
+      # バックアップ先（.env の BACKUP_DIR。例：iCloud Drive のフォルダ）を、箱の中の /backup につなぐ
+      # 書いていないときは使わないフォルダにつなぐだけで、バックアップはしない
+      - "${BACKUP_DIR:-./backend/tmp/backup-not-configured}:/backup"
     depends_on:
       db:
         condition: service_healthy

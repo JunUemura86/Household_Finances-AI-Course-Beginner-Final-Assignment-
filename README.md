@@ -171,7 +171,7 @@ npm run dev
 
 ## 設定ファイル（.env）
 
-パスワードなどの秘密の値は `.env` に書き、**リポジトリには入れません**。名前だけを書いた見本 [`.env.example`](.env.example) をコピーして使います。今の見本にあるのは `DB_PASSWORD` だけで、ほかは使う段階になったら足します。
+パスワードなどの秘密の値は `.env` に書き、**リポジトリには入れません**。名前だけを書いた見本 [`.env.example`](.env.example) をコピーして使います。`SECRET_KEY_BASE`・`APP_HTTPS` は、AWS に載せるとき（段階14）に足します。
 
 | 名前 | 中身 |
 |---|---|
@@ -185,6 +185,38 @@ npm run dev
 | `MAIL_ENABLED` | お知らせメールを送るか（AWS のときは `false`） |
 
 詳しくは [D-7 3-2 秘密の値の扱い](docs/design/D7_structure_rules.md) を見てください。
+
+### 毎朝の処理
+
+固定費の自動記録・お知らせメール・バックアップは、アプリが動いていれば **9時〜23時の毎時0分** と **起動したとき** に自動で動きます（9時より前は動きません）。何度動いても二重にはなりません。
+
+### バックアップの設定
+
+`.env` の `BACKUP_DIR` に、バックアップを置く Mac のフォルダを書きます（例：iCloud Drive のフォルダ）。空白が入るので `'…'` で囲みます。書いたあとは `docker compose up -d --force-recreate app` で箱を作り直します。
+
+```
+BACKUP_DIR='/Users/（Mac のユーザー名）/Library/Mobile Documents/com~apple~CloudDocs/家計簿バックアップ'
+```
+
+日付の名前のフォルダ（例：`backup_2026-12-06`）に、データベースの書き出し（`database.sql`）と保険の PDF（`storage`）が入ります。30日分を残します。
+
+### お知らせメールの設定（Gmail）
+
+1. 送り元にする Google アカウントで、[2段階認証プロセス](https://myaccount.google.com/signinoptions/two-step-verification) をオンにする
+2. [アプリパスワード](https://myaccount.google.com/apppasswords) の画面で、名前（例：家計簿）を入れて作る。表示された16文字が、アプリパスワード（この画面を閉じると二度と見られない）
+3. `.env` に次の4行を書く（アプリパスワードは、空白を取り除いた16文字）
+
+```
+MAIL_ENABLED=true
+GMAIL_ADDRESS=（送り元の Gmail のアドレス）
+GMAIL_APP_PASSWORD=（アプリパスワード）
+NOTIFY_TO=（送り先1）,（送り先2）
+```
+
+4. `docker compose up -d --force-recreate app` で箱を作り直す（`.env` を変えたときは、作り直さないと読み込まれない）
+5. 届くか確かめる：`docker compose exec app bin/rails app:test_mail`（送り先にテストのメールが1通届く）
+
+送り先をあとから足すときは、`NOTIFY_TO` にカンマで区切って足し、4・5 をもう一度行います。
 
 ## フォルダ構成
 
@@ -226,7 +258,7 @@ Household_Finances/
 | 要件定義 | 完了 | #2 |
 | 設計 | 完了 | #5 |
 | 画面モック | 完了 | #7 |
-| 本番のアプリ（サーバー・画面とのつなぎ込み・テスト） | 作成中（全14段階のうち、段階11「ホーム・レポート」まで） | － |
+| 本番のアプリ（サーバー・画面とのつなぎ込み・テスト） | 作成中（全14段階のうち、段階12「毎朝の処理」まで） | － |
 | AWS へのデプロイ | これから | － |
 
 ## ドキュメント

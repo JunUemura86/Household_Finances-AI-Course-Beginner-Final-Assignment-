@@ -33,6 +33,9 @@ Rails.application.configure do
   # Store uploaded files on the local file system (see config/storage.yml for options).
   config.active_storage.service = :local
 
+  # 毎朝の処理（D-6 1）は、Solid Queue で動かす（docker-compose.yml の SOLID_QUEUE_IN_PUMA で、Puma の中で動く）
+  config.active_job.queue_adapter = :solid_queue
+
   # Don't care if the mailer can't send.
   config.action_mailer.raise_delivery_errors = false
 

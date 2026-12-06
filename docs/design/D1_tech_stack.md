@@ -43,7 +43,8 @@
 | AWS | nginx・certbot（AWS のときだけ） | HTTPS の暗号化と、Let's Encrypt の無料の証明書の取得（D-9 2） | NF-25 |
 | AWS | Terraform | EC2・RDS をファイルに書いた内容で作り、まとめて消す（D-9 3） | NF-23 |
 | サーバー | bcrypt | パスワードを元に戻せない形（ハッシュ）にする | NF-16 |
-| サーバー | Solid Queue（Rails の標準機能） | 毎日決まった時刻の処理：メール通知、固定費の自動記録、バックアップ | F-08, F-23, NF-20, NF-21 |
+| サーバー | Solid Queue（Rails の標準機能） | 毎日決まった時刻の処理：メール通知、固定費の自動記録、バックアップ。Rails と同じ箱（Puma）の中で動かす | F-08, F-23, NF-20, NF-21 |
+| サーバー | mysqldump（Debian の default-mysql-client。中身は MariaDB 版） | バックアップで、データベースの中身全部を SQL のファイルに書き出す。Rails の箱に入れる | NF-21 |
 | サーバー | Action Mailer（Rails の標準機能） | Gmail でメールを送る | F-23, NF-18 |
 | サーバー | Active Storage（Rails の標準機能） | 保険の PDF を保存する | F-20, NF-22 |
 | サーバー | CSV（Ruby の標準機能） | 楽天カードの CSV を、文字化けさせずに読む。Ruby 3.4 からは Gemfile に書いて使う | F-01, NF-11 |
@@ -79,3 +80,4 @@
 | 2026-12-01 | TypeScript を 6.0 系に決めた | 画面モックを作り始めたときに、typescript-eslint が TypeScript 7 に対応していないと分かったため（D-7 3-1） |
 | 2026-12-02 | 使う主な道具に Brakeman・bundler-audit を追加 | 本番のアプリの段階1（Issue #9）で、Rails の標準で入るこの2つを、家計のデータを扱うので残すと決めたため |
 | 2026-12-03 | CSV を Gemfile に書いて使うことを追記 | 本番のアプリの段階6（Issue #19）で、Ruby 3.4 から Gemfile に書かないと Rails から使えないと分かったため |
+| 2026-12-06 | mysqldump（default-mysql-client）を追加。Solid Queue を Puma の中で動かすことを追記 | 本番のアプリの段階12（Issue #33）で、バックアップにデータベースの書き出しが必要になったため（利用者の確認済み。MySQL 8.4 から書き出して戻せることを確かめてから入れた） |

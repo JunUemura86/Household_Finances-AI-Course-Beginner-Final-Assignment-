@@ -1,0 +1,8 @@
+保険の更新日・満期日が近づいています。
+
+<% @items.each do |item| -%>
+・<%= item[:product_name] %>：<%= item[:notify_type] == "renewal" ? "更新日" : "満期日" %> <%= item[:target_date].strftime("%Y年%-m月%-d日") %>（<%= item[:days_left].zero? ? "今日" : "あと#{item[:days_left]}日" %>）
+<% end -%>
+
+内容を確かめて、必要なら手続きをしてください。
+このメールは、家計簿アプリが自動で送っています。
