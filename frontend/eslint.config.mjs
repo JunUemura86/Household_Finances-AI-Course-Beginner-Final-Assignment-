@@ -9,6 +9,8 @@ export default defineConfigWithVueTs(
   { ignores: ['node_modules/**', 'webpack.config.js'] },
   pluginVue.configs['flat/recommended'],
   vueTsConfigs.recommended,
+  // Jest の設定と、テストで .vue を読む変換（tests/*.cjs）は、Node の決まった書き方（require）で書く
+  { files: ['**/*.cjs'], rules: { '@typescript-eslint/no-require-imports': 'off' } },
   // 書き方（字下げ・空白）は Prettier に任せる
   skipFormatting,
 )
