@@ -66,4 +66,18 @@ class BackupRunnerTest < ActiveSupport::TestCase
     assert_empty Dir.children(@target)
     assert_equal :created, run_backup
   end
+
+  test "今すぐのバックアップは manual_日時 のフォルダにでき、30日で消える対象にならない" do
+    folder = BackupRunner.snapshot(target: @target, now: Time.zone.parse("2026-10-01 15:20:49"))
+
+    assert_equal "manual_2026-10-01_152049", File.basename(folder)
+    assert File.exist?(File.join(folder, "database.sql"))
+
+    run_backup
+    assert Dir.exist?(folder)
+  end
+
+  test "今すぐのバックアップは、バックアップ先がなければ止める" do
+    assert_raises(RuntimeError) { BackupRunner.snapshot(target: File.join(@target, "ない場所")) }
+  end
 end

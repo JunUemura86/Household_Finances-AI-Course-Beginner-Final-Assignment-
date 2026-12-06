@@ -18,6 +18,18 @@ class BackupRunner
     new(today:, target:, enabled:).run
   end
 
+  # 毎日のバックアップとは別に、今すぐバックアップを取る（bin/rails app:backup_now）
+  # フォルダの名前は manual_（日時）。日付の名前ではないので、30日で消える対象にならない。作ったフォルダの場所を返す
+  def self.snapshot(target: ENV.fetch("BACKUP_TARGET", "/backup"), now: Time.current)
+    raise "バックアップ先（#{target}）が見えません" unless Dir.exist?(target) && File.writable?(target)
+
+    runner = new(today: now.to_date, target:, enabled: true)
+    folder = File.join(target, "manual_#{now.strftime('%Y-%m-%d_%H%M%S')}")
+    raise "バックアップに失敗しました。ログを確かめてください" unless runner.send(:create, folder) == :created
+
+    folder
+  end
+
   def initialize(today:, target:, enabled:)
     @today = today
     @target = target
@@ -34,7 +46,7 @@ class BackupRunner
       return :unavailable
     end
 
-    result = Dir.exist?(folder) ? :exists : create
+    result = Dir.exist?(folder) ? :exists : create(folder)
     remove_old_folders
     result
   end
@@ -43,7 +55,7 @@ class BackupRunner
 
   def folder = File.join(@target, "backup_#{@today.iso8601}")
 
-  def create
+  def create(folder)
     partial = "#{folder}.partial"
     FileUtils.rm_rf(partial)
     FileUtils.mkdir_p(partial)

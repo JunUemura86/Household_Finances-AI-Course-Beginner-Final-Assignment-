@@ -39,7 +39,7 @@
 | サーバー | Minitest（Rails に最初から入っている） | サーバー側のテスト（D-8） | － |
 | サーバー | Brakeman（Rails に最初から入っている） | プログラムに、よくある危ない書き方（SQL インジェクションなど）がないかを調べる | － |
 | サーバー | bundler-audit（Rails に最初から入っている） | 使っている道具に、知られている弱点がないかを調べる | － |
-| 画面 | Jest・Vue Test Utils | 画面側のテスト。Vitest は中で Vite を使うので使わない（D-8） | － |
+| 画面 | Jest・Vue Test Utils | 画面側のテスト。Vitest は中で Vite を使うので使わない（D-8）。実際に入れたのは jest・jest-environment-jsdom・ts-jest・@types/jest（29 系にそろえる）と @vue/test-utils。.vue は Vue 本体の変換の部品（vue/compiler-sfc）と TypeScript で読む小さな変換を自分で置く（@vue/vue3-jest は TypeScript 6 で動かなかったため使わない） | － |
 | AWS | nginx・certbot（AWS のときだけ） | HTTPS の暗号化と、Let's Encrypt の無料の証明書の取得（D-9 2） | NF-25 |
 | AWS | Terraform | EC2・RDS をファイルに書いた内容で作り、まとめて消す（D-9 3） | NF-23 |
 | サーバー | bcrypt | パスワードを元に戻せない形（ハッシュ）にする | NF-16 |
@@ -81,3 +81,4 @@
 | 2026-12-02 | 使う主な道具に Brakeman・bundler-audit を追加 | 本番のアプリの段階1（Issue #9）で、Rails の標準で入るこの2つを、家計のデータを扱うので残すと決めたため |
 | 2026-12-03 | CSV を Gemfile に書いて使うことを追記 | 本番のアプリの段階6（Issue #19）で、Ruby 3.4 から Gemfile に書かないと Rails から使えないと分かったため |
 | 2026-12-06 | mysqldump（default-mysql-client）を追加。Solid Queue を Puma の中で動かすことを追記 | 本番のアプリの段階12（Issue #33）で、バックアップにデータベースの書き出しが必要になったため（利用者の確認済み。MySQL 8.4 から書き出して戻せることを確かめてから入れた） |
+| 2026-12-06 | 画面のテストの道具として実際に入れたものと、.vue の読み方を追記 | 本番のアプリの段階13（Issue #35）で Jest を入れたとき、@vue/vue3-jest が TypeScript 6 で動かなかったため |
