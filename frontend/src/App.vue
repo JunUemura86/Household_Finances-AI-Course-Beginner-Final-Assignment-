@@ -2,6 +2,8 @@
 // 画面の枠：メニュー（PC は左、スマホは ≡ から開く）と中身（D-3 2）
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { NConfigProvider, dateJaJP, jaJP } from 'naive-ui'
+import { themeOverrides } from '@/styles/theme'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import ToastMessage from '@/components/ToastMessage.vue'
 import { showToast } from '@/components/useToast'
@@ -57,58 +59,61 @@ async function onLogout(): Promise<void> {
 </script>
 
 <template>
-  <div v-if="showLayout" class="layout">
-    <header class="mobile-header">
-      <span class="mobile-title">{{ title }}</span>
-      <button
-        type="button"
-        class="menu-button"
-        aria-label="メニューを開く"
-        :aria-expanded="menuOpen"
-        @click="menuOpen = true"
-      >
-        ≡
-      </button>
-    </header>
-
-    <div v-if="menuOpen" class="menu-backdrop" @click="menuOpen = false" />
-
-    <nav class="side-menu" :class="{ open: menuOpen }" aria-label="メニュー">
-      <div class="menu-top">
-        <span class="app-name">家計簿</span>
+  <!-- Naive UI の部品に、色（テーマ）と日本語の設定をまとめて渡す（D-1） -->
+  <NConfigProvider :theme-overrides="themeOverrides" :locale="jaJP" :date-locale="dateJaJP">
+    <div v-if="showLayout" class="layout">
+      <header class="mobile-header">
+        <span class="mobile-title">{{ title }}</span>
         <button
           type="button"
-          class="menu-close"
-          aria-label="メニューを閉じる"
-          @click="menuOpen = false"
+          class="menu-button"
+          aria-label="メニューを開く"
+          :aria-expanded="menuOpen"
+          @click="menuOpen = true"
         >
-          ✕
+          ≡
         </button>
-      </div>
-      <RouterLink
-        v-for="item in menuItems"
-        :key="item.to"
-        :to="item.to"
-        class="menu-link"
-        :class="{ active: item.match(route.path) }"
-        :aria-current="item.match(route.path) ? 'page' : undefined"
-      >
-        {{ item.label }}
-      </RouterLink>
-      <button type="button" class="logout" @click="onLogout">ログアウト</button>
-    </nav>
+      </header>
 
-    <main class="content">
-      <h1 class="page-title">{{ title }}</h1>
-      <!-- 住所が変わったら画面を作り直す（同じ画面を「登録」と「詳細」で使い回すため） -->
-      <RouterView :key="route.path" />
-    </main>
-  </div>
+      <div v-if="menuOpen" class="menu-backdrop" @click="menuOpen = false" />
 
-  <RouterView v-else />
+      <nav class="side-menu" :class="{ open: menuOpen }" aria-label="メニュー">
+        <div class="menu-top">
+          <span class="app-name">家計簿</span>
+          <button
+            type="button"
+            class="menu-close"
+            aria-label="メニューを閉じる"
+            @click="menuOpen = false"
+          >
+            ✕
+          </button>
+        </div>
+        <RouterLink
+          v-for="item in menuItems"
+          :key="item.to"
+          :to="item.to"
+          class="menu-link"
+          :class="{ active: item.match(route.path) }"
+          :aria-current="item.match(route.path) ? 'page' : undefined"
+        >
+          {{ item.label }}
+        </RouterLink>
+        <button type="button" class="logout" @click="onLogout">ログアウト</button>
+      </nav>
 
-  <ConfirmDialog />
-  <ToastMessage />
+      <main class="content">
+        <h1 class="page-title">{{ title }}</h1>
+        <!-- 住所が変わったら画面を作り直す（同じ画面を「登録」と「詳細」で使い回すため） -->
+        <RouterView :key="route.path" />
+      </main>
+    </div>
+
+    <RouterView v-else />
+
+    <ConfirmDialog />
+    <ToastMessage />
+  </NConfigProvider>
 </template>
 
 <style scoped>

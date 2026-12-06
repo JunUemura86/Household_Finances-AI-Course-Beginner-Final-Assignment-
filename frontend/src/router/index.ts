@@ -15,7 +15,6 @@ import LoanSimulationView from '@/views/LoanSimulationView.vue'
 import AccountSettingsView from '@/views/AccountSettingsView.vue'
 import OptionSettingsView from '@/views/OptionSettingsView.vue'
 import LoginView from '@/views/LoginView.vue'
-import HomeNaiveMockView from '@/views/HomeNaiveMockView.vue'
 import { onUnauthorized } from '@/api/client'
 import { fetchSession, markLoggedOut, sessionState } from '@/api/session'
 import { safeRedirect } from '@/utils/redirect'
@@ -51,8 +50,6 @@ export const router = createRouter({
       meta: { title: '口座・カードの管理' },
     },
     { path: '/settings/options', component: OptionSettingsView, meta: { title: '選択肢の管理' } },
-    // 【モック・Issue #37】Naive UI 版のホーム。見比べ終わったら消す
-    { path: '/mock/home', component: HomeNaiveMockView, meta: { title: 'ホーム（Naive UI 版）' } },
     { path: '/login', component: LoginView, meta: { title: 'ログイン', layout: 'none' } },
     { path: '/:pathMatch(.*)*', redirect: '/' },
   ],
