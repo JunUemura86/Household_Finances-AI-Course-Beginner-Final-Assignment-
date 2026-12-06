@@ -1,7 +1,10 @@
 <script setup lang="ts">
 // 用語の説明ボタン（ⓘ）（F-36、D-3 3）
+// 開く位置の計算と閉じ方は自分で書き、見た目は Naive UI のボタンとアイコンで整える（D-3 4）
 import { computed, nextTick, onBeforeUnmount, ref } from 'vue'
+import { NButton } from 'naive-ui'
 import { glossary, type GlossaryKey } from '@/glossary/terms'
+import AppIcon from './AppIcon.vue'
 import { copyText } from '@/utils/clipboard'
 import { showToast } from './useToast'
 
@@ -102,14 +105,19 @@ onBeforeUnmount(close)
       }"
     >
       <div class="help-header">
+        <span class="help-mark" aria-hidden="true"><AppIcon name="question" :size="18" /></span>
         <span class="help-title">{{ entry.title }}</span>
-        <button type="button" class="close-button" aria-label="閉じる" @click="close">✕</button>
+        <button type="button" class="close-button" aria-label="閉じる" @click="close">
+          <AppIcon name="close" :size="18" />
+        </button>
       </div>
       <p v-for="(paragraph, index) in entry.body" :key="index" class="help-body">
         {{ paragraph }}
       </p>
       <div class="help-footer">
-        <button type="button" class="claude-button" @click="askClaude">Claude に聞く ↗</button>
+        <NButton class="claude-button" type="primary" secondary @click="askClaude">
+          Claude に聞く ↗
+        </NButton>
       </div>
     </div>
   </Teleport>
@@ -122,29 +130,33 @@ onBeforeUnmount(close)
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 22px;
-  min-height: 22px;
-  height: 22px;
+  width: 20px;
+  min-height: 20px;
+  height: 20px;
   margin: 0 4px;
   padding: 0;
-  border: 1.5px solid var(--color-primary);
+  border: none;
   border-radius: 50%;
-  background: var(--color-surface);
+  background: var(--color-primary-light);
   color: var(--color-primary);
   font-family: Georgia, 'Times New Roman', serif;
-  font-size: 13px;
+  font-size: 12px;
   font-style: italic;
   font-weight: 700;
   line-height: 1;
   vertical-align: middle;
+  transition:
+    background 0.15s,
+    color 0.15s;
 }
 
 .help-button::after {
   content: '';
   position: absolute;
-  inset: -11px;
+  inset: -12px;
 }
 
+.help-button:hover,
 .help-button[aria-expanded='true'] {
   background: var(--color-primary);
   color: #fff;
@@ -153,48 +165,76 @@ onBeforeUnmount(close)
 .help-panel {
   position: fixed;
   z-index: 3000; /* 入力の枠（Naive UI の NModal）の中で開いても、枠より前に出す */
-  padding: 12px 16px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius);
+  padding: 14px 16px 16px;
+  border: 1px solid #e6eaf0;
+  border-radius: 14px;
   background: var(--color-surface);
-  box-shadow: var(--shadow);
+  box-shadow:
+    0 12px 32px rgba(16, 24, 40, 0.16),
+    0 2px 6px rgba(16, 24, 40, 0.06);
+  animation: pop 0.15s ease-out;
+}
+
+@keyframes pop {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
 }
 
 .help-header {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding-bottom: 8px;
-  border-bottom: 1px solid var(--color-border);
+  gap: 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid #eef1f5;
+}
+
+.help-mark {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  background: var(--color-primary-light);
+  color: var(--color-primary);
 }
 
 .help-title {
+  flex: 1;
   font-weight: 700;
 }
 
 .close-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   min-height: 36px;
   width: 36px;
   padding: 0;
   border: none;
+  border-radius: 8px;
   background: none;
   color: var(--color-sub);
 }
 
+.close-button:hover {
+  background: #f1f4f8;
+  color: var(--color-text);
+}
+
 .help-body {
-  margin: 8px 0;
+  margin: 10px 0;
+  color: #334155;
   font-size: 15px;
+  line-height: 1.7;
 }
 
 .help-footer {
   display: flex;
   justify-content: flex-end;
   padding-top: 4px;
-}
-
-.claude-button {
-  border-color: var(--color-primary);
-  color: var(--color-primary);
 }
 </style>
