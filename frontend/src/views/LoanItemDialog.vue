@@ -3,9 +3,9 @@
 // 金利の変更（F-25）・返済額の上書き（F-27）・実際の繰上返済（F-34）
 // 保存・削除すると、サーバーが計算し直した詳細（API-52 と同じ形）が返ってくるので、それを詳細の画面に渡す
 import { reactive, ref } from 'vue'
+import { NAlert, NButton, NDatePicker, NInput, NRadioButton, NRadioGroup } from 'naive-ui'
 import BaseDialog from '@/components/BaseDialog.vue'
 import HelpButton from '@/components/HelpButton.vue'
-import { vHalfWidthNumber } from '@/components/halfWidthNumber'
 import { confirmDialog } from '@/components/useConfirm'
 import { showToast } from '@/components/useToast'
 import { asApiError } from '@/api/client'
@@ -90,6 +90,14 @@ function toInput() {
   }
 }
 
+/** 数字の欄から離れたときに、全角の数字を半角に書き換える（入力中は日本語入力の変換を邪魔しないよう書き換えない） */
+function toHalfWidth(key: 'rateText' | 'amountText' | 'bonusText'): void {
+  form[key] = toHalfWidthNumber(form[key])
+}
+
+// 間違いがある欄は、枠を赤くする
+const statusOf = (key: string) => (errors.value[key] ? 'error' : undefined)
+
 // サーバーの項目名を、画面の欄に合わせる
 const fieldOfScreen: Record<string, string> = {
   start_month: 'month',
@@ -152,26 +160,38 @@ async function remove(): Promise<void> {
     :title="`${titles[kind]}を${itemId === null ? '登録' : '直す'}`"
     @close="emit('close')"
   >
-    <form novalidate @submit.prevent="save" @keydown.enter="preventImeEnter">
+    <form novalidate class="item-form" @submit.prevent="save" @keydown.enter="preventImeEnter">
       <div class="field">
         <label for="item-month">
           {{ kind === 'prepayment' ? '繰上返済した月' : 'この月から' }}
         </label>
-        <input id="item-month" v-model="form.month" type="month" />
+        <NDatePicker
+          v-model:formatted-value="form.month"
+          type="month"
+          value-format="yyyy-MM"
+          format="yyyy年M月"
+          size="large"
+          input-readonly
+          :status="statusOf('month')"
+          :input-props="{ id: 'item-month' }"
+        />
         <span v-if="errors.month" class="field-error">{{ errors.month }}</span>
       </div>
 
       <template v-if="kind === 'rate'">
         <div class="field">
-          <label for="item-rate">金利（年利 ％）</label>
-          <input
-            id="item-rate"
-            v-model="form.rateText"
-            v-half-width-number
-            type="text"
-            inputmode="decimal"
+          <label for="item-rate">金利（年利）</label>
+          <NInput
+            v-model:value="form.rateText"
+            size="large"
+            class="number-input amount-input"
             placeholder="例：0.475"
-          />
+            :status="statusOf('rate')"
+            :input-props="{ id: 'item-rate', inputmode: 'decimal' }"
+            @blur="toHalfWidth('rateText')"
+          >
+            <template #suffix>％</template>
+          </NInput>
           <span class="sub-text">銀行から届く金利変更の通知に書いてある金利を入れます。</span>
           <span v-if="errors.rate" class="field-error">{{ errors.rate }}</span>
         </div>
@@ -179,102 +199,155 @@ async function remove(): Promise<void> {
 
       <template v-else-if="kind === 'override'">
         <div class="field">
-          <label for="item-amount">毎月の返済額（円）</label>
-          <input
-            id="item-amount"
-            v-model="form.amountText"
-            v-half-width-number
-            type="text"
-            inputmode="numeric"
-          />
+          <label for="item-amount">毎月の返済額</label>
+          <NInput
+            v-model:value="form.amountText"
+            size="large"
+            class="number-input amount-input"
+            :status="statusOf('amount')"
+            :input-props="{ id: 'item-amount', inputmode: 'numeric' }"
+            @blur="toHalfWidth('amountText')"
+          >
+            <template #suffix>円</template>
+          </NInput>
           <span class="sub-text">銀行から届く通知に書いてある返済額を入れます。</span>
           <span v-if="errors.amount" class="field-error">{{ errors.amount }}</span>
         </div>
         <div class="field">
-          <label for="item-bonus">ボーナス月の加算額（円・なければ空）</label>
-          <input
-            id="item-bonus"
-            v-model="form.bonusText"
-            v-half-width-number
-            type="text"
-            inputmode="numeric"
-          />
+          <label for="item-bonus">ボーナス月の加算額（なければ空）</label>
+          <NInput
+            v-model:value="form.bonusText"
+            size="large"
+            class="number-input"
+            :status="statusOf('bonus')"
+            :input-props="{ id: 'item-bonus', inputmode: 'numeric' }"
+            @blur="toHalfWidth('bonusText')"
+          >
+            <template #suffix>円</template>
+          </NInput>
           <span v-if="errors.bonus" class="field-error">{{ errors.bonus }}</span>
         </div>
       </template>
 
       <template v-else>
         <div class="field">
-          <label for="item-amount">金額（円）</label>
-          <input
-            id="item-amount"
-            v-model="form.amountText"
-            v-half-width-number
-            type="text"
-            inputmode="numeric"
-          />
+          <label for="item-amount">金額</label>
+          <NInput
+            v-model:value="form.amountText"
+            size="large"
+            class="number-input amount-input"
+            :status="statusOf('amount')"
+            :input-props="{ id: 'item-amount', inputmode: 'numeric' }"
+            @blur="toHalfWidth('amountText')"
+          >
+            <template #suffix>円</template>
+          </NInput>
           <span v-if="errors.amount" class="field-error">{{ errors.amount }}</span>
         </div>
         <div class="field">
-          <span class="field-label">型</span>
-          <label class="radio">
-            <input v-model="form.prepay_type" type="radio" value="shorten" />
-            期間短縮型<HelpButton term="shorten" />
-          </label>
-          <label class="radio">
-            <input v-model="form.prepay_type" type="radio" value="reduce" />
-            返済額軽減型<HelpButton term="reduce" />
-          </label>
+          <!-- ⓘ はボタンの中に入れると押し間違えるので、見出しの横に置く -->
+          <span class="field-label"
+            >型（期間短縮型<HelpButton term="shorten" />・返済額軽減型<HelpButton
+              term="reduce"
+            />）</span
+          >
+          <NRadioGroup
+            v-model:value="form.prepay_type"
+            size="large"
+            class="wide-radio"
+            aria-label="型"
+          >
+            <NRadioButton value="shorten">期間短縮型</NRadioButton>
+            <NRadioButton value="reduce">返済額軽減型</NRadioButton>
+          </NRadioGroup>
         </div>
         <div class="field">
-          <label for="item-target">対象</label>
-          <select id="item-target" v-model="form.target">
-            <option value="monthly">毎月分</option>
-            <option value="bonus">ボーナス分</option>
-          </select>
+          <span class="field-label">対象</span>
+          <NRadioGroup
+            v-model:value="form.target"
+            size="large"
+            class="wide-radio"
+            aria-label="対象"
+          >
+            <NRadioButton value="monthly">毎月分</NRadioButton>
+            <NRadioButton value="bonus">ボーナス分</NRadioButton>
+          </NRadioGroup>
         </div>
         <div class="field">
           <label for="item-memo">メモ</label>
-          <input id="item-memo" v-model="form.memo" type="text" />
+          <NInput v-model:value="form.memo" size="large" :input-props="{ id: 'item-memo' }" />
         </div>
       </template>
 
-      <p v-if="isFirstRate" class="sub-text">
+      <NAlert v-if="isFirstRate" type="info" :show-icon="false" class="note">
         計算の起点の月の金利なので、消すことはできません（直すことはできます）。
-      </p>
+      </NAlert>
 
-      <p v-if="errors.form" class="field-error" role="alert">{{ errors.form }}</p>
-      <p v-if="errors.prepay_type || errors.target" class="field-error" role="alert">
+      <NAlert v-if="errors.form" type="error" role="alert" class="note">{{ errors.form }}</NAlert>
+      <NAlert v-if="errors.prepay_type || errors.target" type="error" role="alert" class="note">
         {{ errors.prepay_type || errors.target }}
-      </p>
+      </NAlert>
       <div class="form-buttons">
-        <button
+        <NButton
           v-if="itemId !== null && !isFirstRate"
-          type="button"
-          class="danger"
+          type="error"
+          secondary
+          size="large"
           :disabled="sending"
           @click="remove"
         >
           削除
-        </button>
+        </NButton>
         <span v-else />
-        <button type="submit" class="primary" :disabled="sending">保存</button>
+        <NButton
+          type="primary"
+          size="large"
+          attr-type="submit"
+          class="save-button"
+          :loading="sending"
+          :disabled="sending"
+        >
+          保存
+        </NButton>
       </div>
     </form>
   </BaseDialog>
 </template>
 
 <style scoped>
-.radio {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 44px;
+.item-form {
+  font-variant-numeric: tabular-nums;
 }
 
-.radio input {
-  width: 20px;
-  height: 20px;
-  min-height: auto;
+.field-label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+/* 並んだボタンは、横いっぱいに広げる */
+.wide-radio {
+  display: flex;
+}
+
+.wide-radio :deep(.n-radio-button) {
+  flex: 1;
+  text-align: center;
+}
+
+.number-input :deep(input) {
+  text-align: right;
+}
+
+.amount-input :deep(input) {
+  font-weight: 700;
+}
+
+.note {
+  margin-top: 8px;
+}
+
+.save-button {
+  min-width: 120px;
 }
 </style>
