@@ -16,6 +16,8 @@ Household_Finances/
 ├── infra/                AWS に作るものを書いた Terraform のファイル（D-9 3）
 ├── docker-compose.yml    自宅用：Rails と MySQL をまとめて起動する設定
 ├── docker-compose.aws.yml  AWS 用：Rails・nginx・certbot を起動する設定（D-9 3-3）
+├── Dockerfile.aws        AWS 用の Rails の箱の作り方。画面のファイルも箱の中で作る（D-9 3-3）
+├── nginx/                AWS のときだけ使う nginx の設定。証明書の有無で HTTP だけ／HTTPS を選ぶ（D-9 2-2）
 ├── .env.example          秘密の値の「名前だけ」を書いた見本（値は書かない）
 ├── .gitignore            リポジトリに入れないものの一覧
 └── README.md
@@ -247,7 +249,8 @@ frontend/
 | `GMAIL_APP_PASSWORD` | Gmail のアプリパスワード（NF-18） | 秘密 |
 | `NOTIFY_TO` | お知らせメールの送り先（夫婦2人。カンマで区切る） | 秘密 |
 | `BACKUP_DIR` | バックアップ先のフォルダ（NF-21）。空白が入るときは `'…'` で囲む。`docker-compose.yml` が箱の中の `/backup` につなぐ | PC ごとの値 |
-| `DB_HOST`・`DB_NAME`・`DB_USERNAME` | データベースの場所と名前 | PC ごとの値 |
+| `DB_HOST`・`DB_USERNAME` | データベースの場所と、つなぐときの名前。自宅では書かない（`db`・`root` になる）。AWS では RDS の場所と `admin` | 動かす場所ごとの値 |
+| `APP_DOMAIN` | アプリのアドレス（例：`13-112-45-6.nip.io`）。AWS のときだけ書き、これ以外の名前で来た依頼を断る（D-9 3-3） | 動かす場所ごとの値 |
 | `APP_HTTPS` | HTTPS で動かすか。AWS のときだけ `true` にし、Cookie を HTTPS のときだけ送る（D-9 2-4） | 動かす場所ごとの値 |
 | `MAIL_ENABLED` | お知らせメールを送るか。自宅では `true`、AWS では `false`（送らずにログに残す：D-9 3-5） | 動かす場所ごとの値 |
 
@@ -292,3 +295,4 @@ frontend/
 | 2026-12-03 | 1-2 に models/concerns/（Hideable・Sortable）を追加 | 本番のアプリの段階4（Issue #15）で、口座・カード・費目・保険の種類に共通の処理をまとめたため |
 | 2026-12-06 | 3-2 に、BACKUP_DIR の書き方と、.env を変えたときの読み込ませ方を追記 | 本番のアプリの段階12（Issue #33）でバックアップとメールを設定したため |
 | 2026-12-06 | 1-4 に、画面のファイルの分割読み込みと、build のたびに古いファイルを消すこと、ファイルが見つからないときに1回だけ読み込み直すことを追記 | Naive UI で全画面を作り直して画面のファイルが大きくなったため（Issue #49） |
+| 2026-12-06 | 1-1 に Dockerfile.aws と nginx/ を追加。3-2 の DB_NAME を外し（使っていないため）、APP_DOMAIN を追加 | 段階14で実際に AWS に載せたため（#53） |
