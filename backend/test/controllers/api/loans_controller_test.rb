@@ -91,11 +91,21 @@ class Api::LoansControllerTest < ActionDispatch::IntegrationTest
   end
 
   test "5年ルールは変動金利・元利均等のときだけ。最終返済月は起点の月より後" do
-    post "/api/loans", params: new_params(five_year_rule: true, next_review_month: "2031-12"), as: :json
+    post "/api/loans", params: new_params(loan_type: "housing", five_year_rule: true, next_review_month: "2031-12"),
+                       as: :json
     assert_equal({ "five_year_rule" => "5年ルール・125%ルールは変動金利・元利均等のときだけ使えます" }, field_errors)
 
     post "/api/loans", params: new_params(final_month: "2026-11"), as: :json
     assert_equal({ "final_month" => "最終返済月は計算の起点の月以降にしてください" }, field_errors)
+  end
+
+  test "カーローンでは、5年ルールと元金均等は使えない" do
+    post "/api/loans", params: new_params(rate_type: "variable", five_year_rule: true, next_review_month: "2031-12"),
+                       as: :json
+    assert_equal({ "five_year_rule" => "5年ルール・125%ルールはカーローンでは使えません（住宅ローンの決まりです）" }, field_errors)
+
+    post "/api/loans", params: new_params(repayment_method: "equal_principal"), as: :json
+    assert_equal({ "repayment_method" => "返済方法は、カーローンでは元利均等だけ選べます" }, field_errors)
   end
 
   test "費目がなければ、返済中のローンは保存できない" do
