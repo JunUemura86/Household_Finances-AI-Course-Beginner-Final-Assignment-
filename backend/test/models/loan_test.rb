@@ -39,6 +39,24 @@ class LoanTest < ActiveSupport::TestCase
     assert_includes loan.errors.full_messages, "5年ルール・125%ルールは変動金利・元利均等のときだけ使えます"
   end
 
+  test "カーローンでは、5年ルールは使えない" do
+    loan = build_loan(loan_type: "car", five_year_rule: true, next_review_month: Date.new(2031, 4, 1))
+
+    assert_not loan.valid?
+    assert_includes loan.errors.full_messages, "5年ルール・125%ルールはカーローンでは使えません（住宅ローンの決まりです）"
+  end
+
+  test "カーローンの返済方法は、元利均等だけ" do
+    ok = build_loan(loan_type: "car", rate_type: "fixed")
+    ok.valid?
+    assert_empty ok.errors[:repayment_method]
+
+    loan = build_loan(loan_type: "car", repayment_method: "equal_principal")
+
+    assert_not loan.valid?
+    assert_includes loan.errors.full_messages, "返済方法は、カーローンでは元利均等だけ選べます"
+  end
+
   test "最終返済月は、計算の起点の月以降" do
     loan = build_loan(final_month: Date.new(2026, 9, 1))
 

@@ -67,6 +67,10 @@ ja:
               loan_category_missing: "返済中のローンは固定費に登録するため、「%{name}」という支出の費目が必要です。設定の「選択肢」で作ってください"
             bonus_month_1:
               required_for_bonus: "は、ボーナス分の残高があるときは選んでください"
+            five_year_rule:
+              not_for_car: "はカーローンでは使えません（住宅ローンの決まりです）"
+            repayment_method:
+              not_for_car: "は、カーローンでは元利均等だけ選べます"
         notification_log:
           attributes:
             base:

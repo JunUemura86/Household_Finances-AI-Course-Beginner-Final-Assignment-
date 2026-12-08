@@ -36,6 +36,7 @@ class Loan < ApplicationRecord
   validates :five_year_rule, :is_active, inclusion: { in: [ true, false ] }
   validate :final_month_must_not_be_before_base_month
   validate :five_year_rule_conditions
+  validate :car_repayment_method
   validate :bonus_months_required_for_bonus_balance
   validate :account_must_be_active
   validates :initial_rate, presence: true, on: :create
@@ -123,10 +124,20 @@ class Loan < ApplicationRecord
   end
 
   # 5年ルール・125%ルールは、変動金利・元利均等のときだけ使う。使うときは、次に返済額を見直す月が必須
+  # カーローンでは使わない（住宅ローンの決まりのため）
   def five_year_rule_conditions
     return unless five_year_rule
 
-    errors.add(:five_year_rule, :not_applicable) unless variable? && equal_payment?
+    if car?
+      errors.add(:five_year_rule, :not_for_car)
+    elsif !(variable? && equal_payment?)
+      errors.add(:five_year_rule, :not_applicable)
+    end
     errors.add(:next_review_month, :blank) if next_review_month.blank?
+  end
+
+  # カーローンの返済方法は、元利均等だけ（画面でも選ばせない）
+  def car_repayment_method
+    errors.add(:repayment_method, :not_for_car) if car? && equal_principal?
   end
 end

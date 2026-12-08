@@ -194,11 +194,34 @@ function loadForm(): void {
   errors.value = {}
 }
 
-// 5年ルールは、変動金利・元利均等のときだけ選べる
+// カーローンのときは、住宅ローン用の項目（5年ルール・125%ルール、返済方法の選択）を出さない
+const isCar = computed(() => form.loan_type === 'car')
+
+// 5年ルールは、変動金利・元利均等のときだけ選べる（カーローンでは使わない）
 const canUseFiveYearRule = computed(
-  () => form.rate_type === 'variable' && form.repayment_method === 'equal_payment',
+  () => !isCar.value && form.rate_type === 'variable' && form.repayment_method === 'equal_payment',
 )
 const hasBonus = computed(() => form.bonus_month_1 > 0)
+
+/**
+ * ローンの種類を選び直したとき。カーローンなら、返済方法は元利均等・5年ルールなしにする。
+ * 金利のタイプは、マイカーローンに多い固定を最初に選んでおく（変動に変えることもできる）。
+ * 画面を開いたとき（保存済みの値を入れたとき）には動かないよう、watch ではなく選んだときだけ動かす
+ */
+function onLoanTypeChange(value: LoanType): void {
+  form.loan_type = value
+  if (value !== 'car') return
+  form.repayment_method = 'equal_payment'
+  form.rate_type = 'fixed'
+  form.five_year_rule = false
+}
+
+// 毎月分とボーナス分の残高の合計。銀行の表の「返済後残高」（合計で書いてある）と比べられるように出す
+const baseTotal = computed(() => {
+  const monthly = parseInteger(form.baseBalanceText)
+  const bonus = parseInteger(form.baseBonusText) ?? 0
+  return monthly === null ? null : monthly + bonus
+})
 
 // 返済口座の選択肢は使用中のもの。このローンにすでに付いている消した口座も、そのまま選べるように出す
 const accountOptions = computed(() => {
@@ -255,7 +278,7 @@ function toInput(): LoanInput {
     base_month: form.base_month,
     base_balance: toNumber(form.baseBalanceText),
     base_bonus_balance: hasBonus.value ? (toNumber(form.baseBonusText) ?? 0) : 0,
-    repayment_method: form.repayment_method,
+    repayment_method: isCar.value ? 'equal_payment' : form.repayment_method,
     rate_type: form.rate_type,
     five_year_rule: fiveYear,
     next_review_month: fiveYear ? form.next_review_month || null : null,
@@ -693,10 +716,11 @@ async function remove(): Promise<void> {
         <div class="field">
           <span class="field-label">ローンの種類</span>
           <NRadioGroup
-            v-model:value="form.loan_type"
+            :value="form.loan_type"
             size="large"
             class="wide-radio"
             aria-label="ローンの種類"
+            @update:value="onLoanTypeChange"
           >
             <NRadioButton v-for="(label, key) in loanTypeLabels" :key="key" :value="key">{{
               label
@@ -823,7 +847,7 @@ async function remove(): Promise<void> {
           </div>
           <div class="field">
             <label for="ln-base-balance"
-              >その月の返済が終わったあとの残高（銀行の返済予定表の「残高」）</label
+              >その月の返済が終わったあとの、毎月分の残高（ボーナス分を除く）</label
             >
             <NInput
               v-model:value="form.baseBalanceText"
@@ -835,6 +859,9 @@ async function remove(): Promise<void> {
             >
               <template #suffix>円</template>
             </NInput>
+            <span class="sub-text"
+              >銀行の返済予定表の「返済後残高」は、ボーナス分を含んだ合計のことが多いです。そのときは、ボーナス分の残高を引いた額を入れます。</span
+            >
             <span v-if="errors.baseBalance" class="field-error">{{ errors.baseBalance }}</span>
           </div>
           <div v-if="isNew" class="field">
@@ -861,7 +888,19 @@ async function remove(): Promise<void> {
           <span class="icon icon-blue" aria-hidden="true"><AppIcon name="chart" /></span>
           <h3 id="f-method" class="tile-title">返済方法と金利</h3>
         </header>
-        <div class="field">
+        <!-- カーローンは元利均等だけなので、選ばせずに表示だけする -->
+        <div v-if="isCar" class="field">
+          <span class="field-label">返済方法</span>
+          <span class="fixed-value"
+            >元利均等<HelpButton term="equal_payment" /><span class="sub-text"
+              >（毎月の返済額が同じ）</span
+            ></span
+          >
+          <span v-if="errors.repayment_method" class="field-error">{{
+            errors.repayment_method
+          }}</span>
+        </div>
+        <div v-else class="field">
           <span class="field-label"
             >返済方法（元利均等<HelpButton term="equal_payment" />・元金均等<HelpButton
               term="equal_principal"
@@ -876,6 +915,9 @@ async function remove(): Promise<void> {
             <NRadioButton value="equal_payment">元利均等</NRadioButton>
             <NRadioButton value="equal_principal">元金均等</NRadioButton>
           </NRadioGroup>
+          <span v-if="errors.repayment_method" class="field-error">{{
+            errors.repayment_method
+          }}</span>
         </div>
         <div class="field">
           <span class="field-label"
@@ -970,6 +1012,13 @@ async function remove(): Promise<void> {
           >
             <template #suffix>円</template>
           </NInput>
+          <span v-if="baseTotal !== null" class="sub-text"
+            >毎月分 {{ formatYen(parseInteger(form.baseBalanceText) ?? 0) }} ＋ ボーナス分
+            {{ formatYen(parseInteger(form.baseBonusText) ?? 0) }} ＝ 合計
+            <strong>{{
+              formatYen(baseTotal)
+            }}</strong>（銀行の表の「返済後残高」と同じか確かめてください）</span
+          >
         </div>
         <span v-if="errors.bonus" class="field-error">{{ errors.bonus }}</span>
       </section>
@@ -1500,6 +1549,19 @@ async function remove(): Promise<void> {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+}
+
+/* 選ばせずに決まっている値（カーローンの返済方法） */
+.fixed-value {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  min-height: 40px;
+  font-weight: 700;
+}
+
+.fixed-value .sub-text {
+  font-weight: 400;
 }
 
 .tile .field:last-child {
